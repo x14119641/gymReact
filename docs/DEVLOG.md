@@ -1,5 +1,42 @@
 # Dev Log
 
+## 2026-11-26
+
+- Continued working on the Freestyle Workout and finished M2 — Workout Session Lifecycle.
+- Workouts can now be created, reopened and edited independently.
+- Added a basic workout list to Home, showing both completed and unfinished sessions.
+- Updated the navigation between Freestyle, Exercise Picker and individual exercises to work with session IDs.
+- Completed workouts remain editable without changing their original completion timestamp or effort rating.
+- Added a Done button for completed workouts and a back arrow to leave unfinished workouts and resume them later.
+
+- Added exercise progress tracking:
+  - Created a shared utility to calculate exercise completion.
+  - Added Not started, In progress and Completed indicators.
+  - The exercise table now displays logged sets against target sets.
+  - Weight is optional for both repetition-based and duration-based exercises.
+  - Added a Done button to the individual exercise screen.
+
+- Manually tested workout creation, completion, reopening, editing, exercise logging and navigation.
+- Reviewed the implementation and identified some minor improvements.
+
+### Decisions
+
+- Home will display performed workouts, while the Workout tab will be used for saved routines and templates.
+- Exercise completion is calculated from the logged sets rather than stored separately.
+- The exercise tracking type will determine whether the user logs repetitions or duration, with optional weight in both cases.
+- Users can complete a workout even if some exercises are unfinished.
+
+### Next steps
+
+- M3 — Home Integration.
+- Replace the current workout list with workout cards.
+- Connect the workout list to the calendar.
+- Display workout statistics, muscle groups and exercise completion progress.
+- Correct the date displayed when reopening previous workouts.
+- Implement local persistence after finishing Home integration.
+
+Workout sessions are still stored in memory. Duration logging, exercise history and saved routines remain pending.
+
 ## 2026-11-09
 
 - Continued working on the Freestyle Workout, focusing on how workout sessions should be stored and managed.
