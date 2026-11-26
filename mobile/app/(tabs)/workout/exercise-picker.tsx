@@ -10,7 +10,7 @@ import { BaseLayout } from "@/src/components/BaseLayout";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { ExercisePickerRow } from "@/src/features/workout/components/ExercisePickerRow";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { exercises } from "@/src/mocks/exercises.mock";
 import { FilterSelectModal } from "@/src/components/FilterSelectModal";
@@ -44,6 +44,14 @@ export default function ExercisePickerScreen() {
   const t = useTheme();
   const router = useRouter();
 
+  const { sessionId: routeSessionID } = useLocalSearchParams<{
+    sessionId?: string | string[];
+  }>();
+  const sessionId =
+    typeof routeSessionID === "string" && routeSessionID.trim().length > 0
+      ? routeSessionID
+      : null;
+
   const addExercise = useWorkoutSessionStore((state) => state.addExercise);
   const activeSession = useWorkoutSessionStore(selectActiveSession);
   const workoutExercises = activeSession?.exercises ?? [];
@@ -69,9 +77,29 @@ export default function ExercisePickerScreen() {
   };
 
   const handleAddExercises = () => {
+    const currentSesion = useWorkoutSessionStore.getState().activeSession;
+    if (sessionId === null || currentSesion?.id !== sessionId) {
+      return;
+    }
     selectedExerciseIds.forEach((id) => addExercise(id));
     router.back();
   };
+
+  if (sessionId === null || activeSession?.id !== sessionId) {
+    return (
+      <BaseLayout>
+        <Text style={{ color: t.colors.text }}>
+          {sessionId === null
+            ? "No workout session was specified."
+            : "This workout session is no longer active."}
+        </Text>
+
+        <Pressable onPress={() => router.replace("/(tabs)")}>
+          <Text style={{ color: t.colors.primary }}>Return to Home</Text>
+        </Pressable>
+      </BaseLayout>
+    );
+  }
 
   const filteredExercises = exercises.filter((exercise) => {
     const matchesSearch = exercise.title

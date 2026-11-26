@@ -3,6 +3,7 @@ import { useTheme } from "@/src/theme/ThemeProvider";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { WorkoutExercise } from "@/src/types/workout";
 import { exercises } from "@/src/mocks/exercises.mock";
+import { getExerciseProgress } from "../utils/exerciseProgress";
 
 type WorkoutExerciseTableProps = {
   workoutExercises: WorkoutExercise[];
@@ -77,6 +78,22 @@ export function WorkoutExerciseTable({
           if (!exercise) return null;
 
           const config = workoutExercise.config;
+          const progress = getExerciseProgress(
+            workoutExercise,
+            exercise.trackingType,
+          );
+
+          const statusLabel = {
+            not_started: "Not started",
+            in_progress: "In progress",
+            completed: "Completed",
+          }[progress.status];
+
+          const statusColor = {
+            not_started: t.colors.textMuted,
+            in_progress: t.colors.warning,
+            completed: t.colors.success,
+          }[progress.status];
 
           const reps =
             config.targetRepsMin != null && config.targetRepsMax != null
@@ -96,7 +113,9 @@ export function WorkoutExerciseTable({
                 styles.exerciseRow,
                 { borderBottomColor: t.colors.border },
               ]}
-              onPress={() => onNavigate(workoutExercise.exerciseId, workoutExercise.id)}
+              onPress={() =>
+                onNavigate(workoutExercise.exerciseId, workoutExercise.id)
+              }
             >
               <View style={styles.exerciseColumn}>
                 <View
@@ -115,22 +134,33 @@ export function WorkoutExerciseTable({
                   />
                 </View>
 
-                <Text
-                  style={[styles.exerciseName, { color: t.colors.text }]}
-                  numberOfLines={2}
-                >
-                  {exercise.title}
-                </Text>
+                <View style={styles.exerciseDetails}>
+                  <Text
+                    style={[styles.exerciseName, { color: t.colors.text }]}
+                    numberOfLines={2}
+                  >
+                    {exercise.title}
+                  </Text>
+
+                  <Text style={[styles.exerciseStatus, { color: statusColor }]}>
+                    {statusLabel}
+                  </Text>
+                </View>
               </View>
 
               <Text
                 style={[
                   styles.setsColumn,
                   styles.cellText,
-                  { color: t.colors.text },
+                  { color: statusColor },
                 ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                accessibilityLabel={`${progress.loggedSetCount} logged sets, target ${
+                  progress.targetSetCount ?? "not specified"
+                }`}
               >
-                {config.targetSets ?? "—"}
+                {progress.loggedSetCount}/{progress.targetSetCount ?? "—"}
               </Text>
 
               <Text
@@ -279,4 +309,14 @@ const styles = StyleSheet.create({
   addText: { fontWeight: "900" },
 
   pressed: { opacity: 0.75 },
+
+  exerciseDetails: {
+    flex: 1,
+    minWidth: 0,
+  },
+
+  exerciseStatus: {
+    fontSize: 11,
+    marginTop: 3,
+  },
 });

@@ -5,6 +5,7 @@ import {
   Pressable,
   FlatList,
   TextInput,
+  ScrollView,
 } from "react-native";
 import { BaseLayout } from "@/src/components/BaseLayout";
 import { useTheme } from "@/src/theme/ThemeProvider";
@@ -12,7 +13,10 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { exercises } from "@/src/mocks/exercises.mock";
 import { useState } from "react";
-import { selectActiveSession, useWorkoutSessionStore } from "@/src/store/workoutSessionStore";
+import {
+  selectActiveSession,
+  useWorkoutSessionStore,
+} from "@/src/store/workoutSessionStore";
 
 type WeightInputProps = {
   value: number | null;
@@ -66,28 +70,72 @@ export default function ExerciseScreen() {
 
   const router = useRouter();
 
-  const { exerciseId, workoutExerciseId } = useLocalSearchParams<{
-    exerciseId?: string;
-
-    workoutExerciseId?: string;
+  const { exerciseId, sessionId, workoutExerciseId } = useLocalSearchParams<{
+    exerciseId?: string | string[];
+    sessionId?: string | string[];
+    workoutExerciseId?: string | string[];
   }>();
 
+  const isCatalogPreview =
+    sessionId === undefined && workoutExerciseId === undefined;
   const exercise = exercises.find((item) => item.id === exerciseId);
 
-  const workoutExercise = useWorkoutSessionStore((state) =>
-    selectActiveSession(state)?.exercises.find(
-      (item) => item.id === workoutExerciseId,
-    ),
-  );
+  const workoutExercise = useWorkoutSessionStore((state) => {
+    if (
+      typeof sessionId !== "string" ||
+      sessionId.trim() === "" ||
+      typeof workoutExerciseId !== "string" ||
+      workoutExerciseId.trim() === ""
+    ) {
+      return undefined;
+    }
+
+    const session = selectActiveSession(state);
+
+    if (session?.id !== sessionId) return undefined;
+
+    return session.exercises.find(
+      (item) => item.id === workoutExerciseId && item.exerciseId === exerciseId,
+    );
+  });
 
   const workoutSets = workoutExercise?.sets ?? [];
-  const updateSet = useWorkoutSessionStore((state) => state.updateSet);
+  const storeUpdateSet = useWorkoutSessionStore((state) => state.updateSet);
+
+  const getCurrentWorkoutExercise = () => {
+    const session = useWorkoutSessionStore.getState().activeSession;
+    if (typeof sessionId !== "string" || session?.id !== sessionId) {
+      return undefined;
+    }
+
+    return session.exercises.find(
+      (item) => item.id === workoutExerciseId && item.exerciseId === exerciseId,
+    );
+  };
+  const updateSet: typeof storeUpdateSet = (...args) => {
+    const currentExercise = getCurrentWorkoutExercise();
+
+    if (!currentExercise || currentExercise.id !== args[0]) return;
+    storeUpdateSet(...args);
+  };
+
+  const handleAddSet = () => {
+    const currentExercise = getCurrentWorkoutExercise();
+    if (!currentExercise) return;
+    useWorkoutSessionStore.getState().addSet(currentExercise.id);
+  };
+
+  const handleDone = () => {
+    if (!getCurrentWorkoutExercise()) return;
+
+    router.back();
+  };
 
   const [activeTab, setActiveTab] = useState<"exercise" | "overview">(
     "exercise",
   );
 
-  if (!exercise) {
+  if (!exercise || (!isCatalogPreview && !workoutExercise)) {
     return (
       <BaseLayout>
         <View style={styles.errorContainer}>
@@ -97,7 +145,11 @@ export default function ExerciseScreen() {
             color={t.colors.textMuted}
           />
 
-          <Text style={{ color: t.colors.text }}>Exercise not found</Text>
+          <Text style={{ color: t.colors.text }}>
+            {!exercise
+              ? "Exercise not found."
+              : "This workout exercise is unavailable in the active session."}
+          </Text>
 
           <Pressable onPress={() => router.back()}>
             <Text style={{ color: t.colors.primary }}>Go back</Text>
@@ -383,7 +435,7 @@ export default function ExerciseScreen() {
                     <WeightInput
                       value={set.weightKg}
                       onChange={(weightKg) => {
-                        if (!workoutExerciseId) return;
+                        if (typeof workoutExerciseId !== "string") return;
 
                         updateSet(workoutExerciseId, set.id, { weightKg });
                       }}
@@ -406,9 +458,7 @@ export default function ExerciseScreen() {
                     styles.addSetPlaceholder,
                     { borderColor: t.colors.border },
                   ]}
-                  onPress={() =>
-                    useWorkoutSessionStore.getState().addSet(workoutExerciseId)
-                  }
+                  onPress={handleAddSet}
                 >
                   <Ionicons
                     name="add-outline"
@@ -426,7 +476,10 @@ export default function ExerciseScreen() {
       )}
 
       {activeTab === "overview" && (
-        <View style={styles.overviewContent}>
+        <ScrollView
+          style={{ flex: 1, minHeight: 0 }}
+          contentContainerStyle={styles.overviewContent}
+        >
           {/* Media placeholder */}
 
           <View
@@ -501,6 +554,29 @@ export default function ExerciseScreen() {
               Exercise instructions will be available here.
             </Text>
           </View>
+        </ScrollView>
+      )}
+
+      {!isCatalogPreview && (
+        <View style={styles.doneArea}>
+          <Pressable
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.doneButton,
+              { backgroundColor: t.colors.primary },
+              pressed && styles.pressed,
+            ]}
+            onPress={handleDone}
+          >
+            <Ionicons
+              name="checkmark-circle-outline"
+              size={22}
+              color={t.colors.onPrimary}
+            />
+            <Text style={[styles.doneText, { color: t.colors.onPrimary }]}>
+              Done
+            </Text>
+          </Pressable>
         </View>
       )}
     </BaseLayout>
@@ -672,7 +748,8 @@ const styles = StyleSheet.create({
   },
 
   overviewContent: {
-    marginTop: 20,
+    paddingTop: 20,
+    paddingBottom: 16,
     gap: 28,
   },
 
@@ -747,5 +824,26 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
+  },
+
+  doneArea: {
+    marginTop: "auto",
+    paddingTop: 12,
+    paddingBottom: 16,
+    flexShrink: 0,
+  },
+
+  doneButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 12,
+  },
+
+  doneText: {
+    fontWeight: "700",
+    fontSize: 16,
   },
 });

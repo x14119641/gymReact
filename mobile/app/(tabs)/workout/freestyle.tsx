@@ -9,8 +9,8 @@ import {
 import { BaseLayout } from "@/src/components/BaseLayout";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useRouter, useLocalSearchParams, useFocusEffect } from "expo-router";
+import { useState, useCallback } from "react";
 import {
   useWorkoutSessionStore,
   selectActiveSession,
@@ -21,7 +21,7 @@ import { ExerciseConfigModal } from "@/src/features/workout/components/ExerciseC
 import { WorkoutExerciseTable } from "@/src/features/workout/components/WorkoutExerciseTable";
 import { WorkoutCompletionModal } from "@/src/features/workout/components/WorkoutCompletionModal";
 
-export default function FreestyleWorkoutScreen() {
+function FreestyleWorkoutEditor() {
   const t = useTheme();
   const router = useRouter();
 
@@ -30,6 +30,7 @@ export default function FreestyleWorkoutScreen() {
   );
 
   const activeSession = useWorkoutSessionStore(selectActiveSession);
+  const isCompleted = activeSession?.completedAt != null;
   const updateNotes = useWorkoutSessionStore((state) => state.updateNotes);
 
   const completeWorkout = useWorkoutSessionStore(
@@ -62,10 +63,6 @@ export default function FreestyleWorkoutScreen() {
   const [activeTab, setActiveTab] = useState<"exercises" | "notes">(
     "exercises",
   );
-
-  const [workoutEffort, setWorkoutEffort] = useState<
-    "easy" | "moderate" | "hard" | "maximum" | null
-  >(null);
 
   const [editingExerciseId, setEditingExerciseId] = useState<string | null>(
     null,
@@ -116,7 +113,14 @@ export default function FreestyleWorkoutScreen() {
         {
           text: "Remove",
           style: "destructive",
-          onPress: () => removeExercise(workoutExerciseId),
+          onPress: () => {
+            const currentSession =
+              useWorkoutSessionStore.getState().activeSession;
+            if (!activeSession || currentSession?.id !== activeSession.id) {
+              return;
+            }
+            removeExercise(workoutExerciseId);
+          },
         },
       ],
     );
@@ -162,22 +166,31 @@ export default function FreestyleWorkoutScreen() {
     // Generate missing sets
     ensureExerciseSets(editingExerciseId);
 
-    // Temporary debugging
-    const updatedExercise = selectActiveSession(
-      useWorkoutSessionStore.getState(),
-    )?.exercises.find(
-      (exercise) => exercise.id === editingExerciseId,
-    );
-
-    console.log("Generated sets:", updatedExercise?.sets);
-    console.log("Number of sets:", updatedExercise?.sets.length);
-
     // Close the modal
     setEditingExerciseId(null);
   };
 
+  const handleBackToHome = () => {
+    const currentSession = useWorkoutSessionStore.getState().activeSession;
+
+    if (!activeSession || currentSession?.id !== activeSession.id) {
+      return;
+    }
+
+    router.replace("/(tabs)");
+  };
   return (
     <BaseLayout>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Return to Home"
+        hitSlop={8}
+        style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
+        onPress={handleBackToHome}
+      >
+        <Ionicons name="arrow-back" size={20} color={t.colors.primary} />
+      </Pressable>
+
       <View style={styles.header}>
         <Text style={[styles.title, { color: t.colors.text }]}>
           Freestyle Workout
@@ -224,22 +237,54 @@ export default function FreestyleWorkoutScreen() {
           <WorkoutExerciseTable
             workoutExercises={workoutExercises}
             onOpenOptions={setSelectedExerciseId}
-            onNavigate={(exerciseId, workoutExerciseId) =>
+            onNavigate={(exerciseId, workoutExerciseId) => {
+              if (!activeSession) return;
               router.push({
                 pathname: "/workout/exercise",
-                params: { exerciseId, workoutExerciseId },
-              })
-            }
-            onAdd={() => router.push("/workout/exercise-picker")}
+                params: {
+                  sessionId: activeSession.id,
+                  exerciseId,
+                  workoutExerciseId,
+                },
+              });
+            }}
+            onAdd={() => {
+              if (!activeSession) return;
+              router.push({
+                pathname: "/workout/exercise-picker",
+                params: { sessionId: activeSession.id },
+              });
+            }}
           />
         </View>
       )}
 
-      {activeTab === "exercises" && !exerciseListEmpty && (
+      {(isCompleted || (activeTab === "exercises" && !exerciseListEmpty)) && (
         <View style={styles.completeArea}>
           <Pressable
-            style={[styles.completeBtn, { backgroundColor: t.colors.primary }]}
-            onPress={() => setCompletionVisible(true)}
+            style={[
+              styles.completeBtn,
+              {
+                backgroundColor: isCompleted
+                  ? t.colors.success
+                  : t.colors.primary,
+              },
+            ]}
+            onPress={() => {
+              const currentSession =
+                useWorkoutSessionStore.getState().activeSession;
+
+              if (!activeSession || currentSession?.id !== activeSession.id) {
+                return;
+              }
+
+              if (currentSession.completedAt != null) {
+                router.replace("/(tabs)");
+                return;
+              }
+
+              setCompletionVisible(true);
+            }}
           >
             <Ionicons
               name="checkmark-circle-outline"
@@ -247,7 +292,7 @@ export default function FreestyleWorkoutScreen() {
               color={t.colors.onPrimary}
             />
             <Text style={[styles.completeText, { color: t.colors.onPrimary }]}>
-              Complete Workout
+              {isCompleted ? "Done" : "Complete Workout"}
             </Text>
           </Pressable>
         </View>
@@ -275,16 +320,21 @@ export default function FreestyleWorkoutScreen() {
 
       <WorkoutCompletionModal
         key={activeSession?.id ?? "no-session"}
-        visible={completionVisible}
+        visible={completionVisible && !isCompleted}
         notes={notes}
         onNotesChange={updateNotes}
         onClose={() => setCompletionVisible(false)}
-        onSkip={() => {
-          console.log("Workout feedback skipped");
-          setCompletionVisible(false);
-        }}
+        onSkip={() => setCompletionVisible(false)}
         onSave={(effort) => {
-          if (!activeSession || activeSession.exercises.length === 0) {
+          const currentSession =
+            useWorkoutSessionStore.getState().activeSession;
+
+          if (
+            !activeSession ||
+            currentSession?.id !== activeSession.id ||
+            currentSession.completedAt != null ||
+            currentSession.exercises.length === 0
+          ) {
             return;
           }
 
@@ -315,6 +365,60 @@ export default function FreestyleWorkoutScreen() {
       />
     </BaseLayout>
   );
+}
+
+export default function FreestyleWorkoutScreen() {
+  const t = useTheme();
+  const router = useRouter();
+
+  const { sessionId: routeSessionID } = useLocalSearchParams<{
+    sessionId?: string | string[];
+  }>();
+
+  const sessionId =
+    typeof routeSessionID === "string" && routeSessionID.trim().length > 0
+      ? routeSessionID
+      : null;
+
+  const openWorkout = useWorkoutSessionStore((state) => state.openWorkout);
+  const activeSessionId = useWorkoutSessionStore(
+    (state) => state.activeSession?.id,
+  );
+
+  const sessionExists = useWorkoutSessionStore(
+    (state) =>
+      sessionId !== null &&
+      (state.activeSession?.id === sessionId ||
+        state.sessions.some((session) => session.id === sessionId)),
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      if (sessionId !== null) {
+        openWorkout(sessionId);
+      }
+    }, [sessionId, openWorkout]),
+  );
+
+  if (sessionId === null || !sessionExists) {
+    return (
+      <BaseLayout>
+        <Text style={{ color: t.colors.text }}>
+          {sessionId === null
+            ? "No workout session was specified."
+            : "This workout sesion could not be found"}
+        </Text>
+        <Pressable onPress={() => router.replace("/(tabs)")}>
+          <Text style={{ color: t.colors.primary }}>Return to home</Text>
+        </Pressable>
+      </BaseLayout>
+    );
+  }
+
+  if (activeSessionId !== sessionId) {
+    return null;
+  }
+  return <FreestyleWorkoutEditor key={sessionId} />;
 }
 
 const styles = StyleSheet.create({
@@ -380,5 +484,14 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginVertical: 24,
     fontSize: 14,
+  },
+  backBtn: {
+    alignSelf: "flex-start",
+    padding: 6,
+    marginBottom: 8,
+  },
+
+  pressed: {
+    opacity: 0.75,
   },
 });
