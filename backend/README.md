@@ -1,10 +1,10 @@
-# BackEnd
+# Backend
 
-FastAPI + SQAlquemy + Alembic + Postgres (docker)
-
+FastAPI + SQLAlchemy + Alembic + PostgreSQL + Docker + Poetry
 
 ## Environment (.env)
-```bash
+
+```env
 DATABASE_URL=
 
 POSTGRES_USER=
@@ -16,50 +16,100 @@ JWT_SECRET=
 JWT_ALG=
 ACCESS_TOKEN_EXPIRE_SECONDS=
 REFRESH_TOKEN_EXPIRE_SECONDS=
-``` 
-Note: Docker env in `backend/docker/` is not working well so i had them in the main `.env`.
+```
+
+Note: Docker environment variables are currently stored in the main backend `.env`.
 
 ## Run backend
+
 ```bash
+# Install dependencies
+poetry install
+
+# Run backend
 PYTHONPATH=src uvicorn app.main:app --reload
 
-poetry run uvicorn app.main:app --reload
+# Run with Poetry
+PYTHONPATH=src poetry run uvicorn app.main:app --reload
 ```
 
-## Keep up with Models and migrations (Very Important!)
-Everytime i add a new model or i modify it:
+## API documentation
+
+- Swagger: http://localhost:8000/docs
+- ReDoc: http://localhost:8000/redoc
+
+## Database migrations
+
+Every time a database model is added or modified:
+
 ```bash
+# Generate migration
 PYTHONPATH=src alembic revision --autogenerate -m "describe your change"
+
+# Apply migrations
 PYTHONPATH=src alembic upgrade head
+
 # Show current revision
-alembic current
-# Rollback last migration 
-alembic downgrade -1
+PYTHONPATH=src alembic current
+
+# Show migration history
+PYTHONPATH=src alembic history
+
+# Rollback last migration
+PYTHONPATH=src alembic downgrade -1
 ```
 
+Review generated migrations before applying them.
 
-## Now we are using Docker image for postgres in order to avoid errors when upgrading arch
+## PostgreSQL (Docker)
+
+PostgreSQL runs in Docker to avoid compatibility issues after Arch Linux updates.
+
 ```bash
-# Start in background (recommended)
+# Start in background
 docker compose up -d
 
-# Start in foreground (logs attached)
+# Start in foreground
 docker compose up
+
+# Check container status
+docker compose ps
 
 # Stop containers (keeps data volume)
 docker compose down
 
-# Connect to docker
-docker exec -it app-postgres psql -U 'pwd' -d db_dev 
+# Connect to PostgreSQL
+docker exec -it app-postgres psql -U username -d db_dev
 
-# Query docker
-docker exec -it app-postgres psql -U 'pwd' -d db_dev -c "YOUR QUERY HERE"
+# Execute query
+docker exec -it app-postgres psql -U username -d db_dev -c "YOUR QUERY HERE"
 
-# from host
-psql "postgresql://username:pwd@127.0.0.1:5432/db_dev" -c "SELECT count(*) FROM users;" 
+# Connect from host
+psql "postgresql://username:pwd@127.0.0.1:5432/db_dev"
+
+# Example query
+psql "postgresql://username:pwd@127.0.0.1:5432/db_dev" -c "SELECT count(*) FROM users;"
 
 # Check logs
 docker logs --tail 80 app-postgres
 ```
 
-(We had to change the urls in settings to point the docker to 127.0.0.1)
+The backend connects to PostgreSQL through `127.0.0.1` when running outside Docker.
+
+## Docker troubleshooting (Arch Linux)
+
+```bash
+# Check running kernel
+uname -r
+
+# Check installed kernel modules
+ls /usr/lib/modules/
+
+# Check Docker status
+systemctl status docker
+
+# Restart Docker
+sudo systemctl restart docker
+```
+
+If the running kernel does not match the installed kernel modules after an update, reboot before troubleshooting Docker further.

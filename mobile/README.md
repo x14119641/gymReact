@@ -1,43 +1,70 @@
 # Frontend
-Expo Native React, zustand, axios
 
-## Run normal
+React Native + Expo Router + TypeScript + Zustand + Axios
+
+## Run frontend
+
 ```bash
+npm install
 npx expo start
 
-# Run and clean cache
-npm start -c
+# Run and clear Metro cache
+npx expo start -c
 ```
 
-## Add emulator tools in path (if need)
+## Android emulator
+
 ```bash
+# Add Android tools to PATH (if needed)
 echo $ANDROID_HOME
 export ANDROID_HOME=$HOME/Android/Sdk
 export PATH=$PATH:$ANDROID_HOME/platform-tools
-// source ~/.bashrc
+
+# Check connected devices
+adb devices
 
 # Run with emulator
 REACT_NATIVE_PACKAGER_HOSTNAME=localhost npx expo start
+```
 
-// 2nd Option
-// Once per session
+### Alternative connection
+
+```bash
+# Once per emulator session
 adb reverse tcp:8081 tcp:8081
 adb reverse tcp:19000 tcp:19000
 adb reverse tcp:19001 tcp:19001
-// start metro
+
+# Start Metro
 npx expo start --localhost -c
 ```
 
-## Other useful commands
-```bash
-# Check logs
-adb logcat *:S ReactNative:V ReactNativeJS:V
+## Code checks
 
-# Add dark mode
+```bash
+# TypeScript
+npx tsc --noEmit
+
+# Lint
+npm run lint
+```
+
+## Other useful commands
+
+```bash
+# Check React Native logs
+adb logcat '*:S' ReactNative:V ReactNativeJS:V
+
+# Dark mode
 adb shell "cmd uimode night yes"
+
 # Light mode
 adb shell "cmd uimode night no"
 
-## Clear cache from adb
+# Restart ADB
+adb kill-server
+adb start-server
+
+# Reset Expo Go (deletes local app data)
 adb shell pm clear host.exp.exponent
 ```

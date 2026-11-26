@@ -1,39 +1,48 @@
-# gymReact
+# GymReact
 
-Mobile app + FastAPI backend for workout tracking.
-Goal: track workouts, support onboarding metadata, later AI guided programming (kind of a coach reviewing your training)
+A mobile application for tracking workouts, monitoring progress and improving training.
+
+The idea is to build an app that not only records workouts but eventually helps users understand their progress and improve their training through AI-assisted recommendations, acting as a personal training coach.
 
 ## Architecture
-- `mobile/` Expo (React Native)
-- `backend/` FastAPI + SQALchemy + Alembic
-- Postgres via Docker
-- `web/`  - (planned) marketing / dashboard / data import
 
-## Current status
-- [x] Mobile onboarding flow (goal, days/week, experience, equipment, injuries, sports, session length + review)
-- [x] Backend: users + user_profiles table + Alembic migrations
-- [x] Backend endpoint: POST /profile/onboarding
-- [ ] Backend endpoint: GET /me includes onboarding_completed
-- [ ] Mobile: gate app based on onboarding completion
-- [ ] Profile screen (view / edit onboarding data)
-- [ ] User measurements (weight, etc.)
-- [ ] User lifestyle (job, age, average sittign or whatever is good here and is comfortable to ask the user)
-- [ ] ...
-- [ ] Web: Branding web, download apk, connect to market, csv templates to import data "manually"
-  
-  ## Next milestone
-  1) POST onboarding payload to backend on Finish
-  2) Add onboarding_comleted flag (Avoid ask for onboarding when login if user already completed that task)
-  3) Add profile screen (frontend + backend)
-  4) Add extended user metadata (lifestyle)
-  5) Add `user_measurements` model (time-series)
-  6) Connect profile + measurements to workouts 
-  7)  
+- `mobile/` — React Native, Expo Router, TypeScript, Zustand and Axios.
+- `backend/` — FastAPI, SQLAlchemy and Alembic.
+- PostgreSQL via Docker.
+- `web/` — Planned website, dashboard and data import tools.
 
+## Current features
+
+- User registration and login.
+- User authentication and profile management.
+- Personalised onboarding based on training goals, experience and preferences.
+- Light and dark themes.
+- Exercise catalog.
+- Freestyle workouts.
+- Multiple independent workout sessions.
+- Exercise configuration and set logging.
+- Workout and exercise completion tracking.
+- Resuming and editing previous workouts.
+
+## Development status
+
+The application is under active development.
+
+Authentication and onboarding are connected to the backend. Workout tracking is currently implemented on the mobile side, with workout sessions stored in memory.
+
+## Future plans
+
+- Persistent workout storage.
+- Saved workout routines.
+- Workout and exercise history.
+- Training statistics and personal records.
+- User measurements and lifestyle information.
+- Workout planning and programming.
+- AI-assisted training analysis and recommendations.
+- Web dashboard.
+- CSV data import and export.
 
 ## Quick start
-See `backend/README.md` and `mogile/README.md` 
 
-## Docs
-- Backend: `backend/README.md`
-- Mobile: `mobile/README.md`
+- [Backend](backend/README.md)
+- [Mobile](mobile/README.md)
