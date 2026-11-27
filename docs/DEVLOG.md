@@ -1,5 +1,57 @@
 # Dev Log
 
+## 2026-11-27
+
+- Started working on M3 — Home Integration & Dashboard.
+- Reviewed the Home screen and discussed how the calendar, workout cards and training statistics should work.
+
+### Workout dates and Home
+
+- Added `workoutDate` to the workout session model.
+- Kept the workout date separate from the creation and completion timestamps.
+- Created shared utilities for handling local dates.
+- Home now displays workouts for the selected date.
+- Added the selected date, workout count and consistent sorting.
+- Added an empty state for days without workouts.
+
+### Calendar
+
+- Improved week navigation so users can browse previous and future weeks without the original three-week limitation.
+- Fixed an issue where the selected date was being reset.
+- Connected the weekly and monthly calendars to the same selected date in Zustand.
+- Replaced the mock calendar data with actual workout sessions.
+- Added green and warning indicators for completed and unfinished workouts.
+- Added a Today action to both calendars.
+- Fixed some rendering issues introduced while updating the calendar components.
+
+### Decisions
+
+- Users will be able to log workouts for previous dates, but not future dates.
+- The calendar's Add Workout button will start a freestyle workout directly.
+- The floating `+` button will remain a general activity menu.
+- Home statistics will be calculated from actual workout data rather than mock values.
+- Weekly training goals will use the training frequency selected during onboarding.
+- The unified calendar, activity heatmap and training streaks will be implemented after local persistence.
+- Workout duration will not be calculated from creation and completion timestamps, as these may not represent the actual training time.
+
+### Testing
+
+- Manually tested date selection, week navigation and returning to today.
+- Verified that both calendars update the workout list on Home.
+- Tested completed and unfinished workout indicators.
+- The first three steps of M3 are now working.
+
+### Next steps
+
+- Connect both workout creation entry points to the selected date.
+- Display the assigned workout date in Freestyle.
+- Create reusable workout cards with exercise progress, logged sets and muscle groups.
+- Replace the mock Hero statistics and improve the Home layout.
+- Add workout deletion and complete the remaining cleanup and verification.
+- Continue with M4 — Local Persistence.
+
+Workout sessions are still stored in memory.
+
 ## 2026-11-26
 
 - Continued working on the Freestyle Workout and finished M2 — Workout Session Lifecycle.
