@@ -32,6 +32,7 @@ export type WorkoutSession = {
   id: string;
   name: string;
   instructions: string |null;
+  workoutDate: string; // Assigned local calendar date: YYYY-MM-DD
   startedAt: string;
   exercises: WorkoutExercise[];
   notes: string | null;

@@ -6,21 +6,25 @@ import {
   FlatList,
   Pressable,
   LayoutChangeEvent,
+  NativeSyntheticEvent,
+  NativeScrollEvent,
 } from "react-native";
 import {
   format,
   startOfWeek,
   addWeeks,
   getWeek,
-  subWeeks,
   addDays,
-  isSameDay,
+  isSameWeek,
 } from "date-fns";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { SurfaceCard } from "./SurfaceCard";
 import { useTheme } from "../theme/ThemeProvider";
 import { useDateStore } from "../store/dateStore";
-import { Link, useRouter } from "expo-router";
+import { Link } from "expo-router";
+import { getLocalDateISO, parseLocalDate } from "../utils/dateUtils";
+import { useWorkoutSessionStore } from "../store/workoutSessionStore";
+import { getWorkoutActivityByDate } from "../features/workout/utils/workoutActivity";
 
 function buildWeek(baseDate: Date) {
   const weekStart = startOfWeek(baseDate, { weekStartsOn: 1 }); // Monday
@@ -29,45 +33,54 @@ function buildWeek(baseDate: Date) {
 
 export default function WeekCard() {
   const t = useTheme();
-  const router = useRouter();
-  // layout / paging
-  const [pageW, setPageW] = React.useState<number | null>(null);
-  const [pageIndex, setPageIndex] = React.useState(1); // 0=prev,1=curr,2=next
-  const listRef = React.useRef<FlatList<Date[]> | null>(null);
 
-  // constants
+  // Width and paging
+  const [pageW, setPageW] = React.useState<number | null>(null);
+  const listRef = React.useRef<FlatList<Date[]> | null>(null);
+  const pageChangeHandled = React.useRef(false);
+
+  // Cell layout
   const PAD = 0;
   const GAP = 4;
   const COLS = 7;
 
-  // base data
-  const [baseDate] = React.useState(new Date());
-  const today = React.useRef(new Date()).current;
-  const anchorDate = React.useRef(today).current; // <-- fixed weekday anchor (today -thurdsay-)
+  // The selected date is shared with Home and the month modal.
   const homeDateISO = useDateStore((s) => s.homeDateISO);
   const setHomeDateISO = useDateStore((s) => s.setHomeDateISO);
   const selectedDate = React.useMemo(
-    () => new Date(homeDateISO),
+    () => parseLocalDate(homeDateISO) ?? new Date(),
     [homeDateISO],
   );
 
-  const prev = React.useMemo(
-    () => buildWeek(subWeeks(baseDate, 1)),
-    [baseDate],
-  );
-  const curr = React.useMemo(() => buildWeek(baseDate), [baseDate]);
-  const next = React.useMemo(
-    () => buildWeek(addWeeks(baseDate, 1)),
-    [baseDate],
-  );
-  const pages = React.useMemo(() => [prev, curr, next], [prev, curr, next]);
+  const activeSession = useWorkoutSessionStore((s) => s.activeSession);
+  const sessions = useWorkoutSessionStore((s) => s.sessions);
 
-  // header (which week is visible)
-  const displayDate = React.useMemo(
-    () => addWeeks(baseDate, pageIndex - 1),
-    [baseDate, pageIndex],
+  const activityByDate = React.useMemo(
+    () => getWorkoutActivityByDate(activeSession, sessions),
+    [activeSession, sessions],
   );
-  const weekNumber = getWeek(displayDate, {
+
+  // This is only the week currently visible in the strip.
+  const [visibleWeek, setVisibleWeek] = React.useState(() =>
+    startOfWeek(selectedDate, { weekStartsOn: 1 }),
+  );
+
+  React.useEffect(() => {
+    if (!isSameWeek(selectedDate, visibleWeek, { weekStartsOn: 1 })) {
+      setVisibleWeek(startOfWeek(selectedDate, { weekStartsOn: 1 }));
+    }
+  }, [selectedDate, visibleWeek]);
+
+  const pages = React.useMemo(
+    () => [
+      buildWeek(addWeeks(visibleWeek, -1)),
+      buildWeek(visibleWeek),
+      buildWeek(addWeeks(visibleWeek, 1)),
+    ],
+    [visibleWeek],
+  );
+
+  const weekNumber = getWeek(visibleWeek, {
     weekStartsOn: 1,
     firstWeekContainsDate: 4,
   });
@@ -87,30 +100,31 @@ export default function WeekCard() {
   }, [pageW, cellW]);
 
   const onLayoutBox = (e: LayoutChangeEvent) => {
-    setPageW(e.nativeEvent.layout.width);
+    const width = e.nativeEvent.layout.width;
+    setPageW((previous) => (previous === width ? previous : width));
   };
 
   // jump to middle page once width is known
   React.useEffect(() => {
-    if (!pageW || !listRef.current) return;
-    requestAnimationFrame(() => {
-      listRef.current?.scrollToIndex({ index: 1, animated: false });
-      // ensure selection is the anchor on current page
-      setHomeDateISO(format(anchorDate, "yyyy-MM-dd"));
-    });
-  }, [pageW, anchorDate, setHomeDateISO]);
-
-  // when swipe ends, reset selection to the ANCHOR weekday on that page
-  const handlePageChange = (e: any) => {
     if (!pageW) return;
-    const x = e.nativeEvent.contentOffset.x;
-    const idx = Math.round(x / pageW); // 0/1/2
-    const clamped = Math.max(0, Math.min(2, idx));
-    setPageIndex(clamped);
 
-    // new selected = anchor weekday shifted by page
-    const anchorOnThisPage = addWeeks(anchorDate, clamped - 1);
-    setHomeDateISO(format(anchorOnThisPage, "yyyy-MM-dd"));
+    requestAnimationFrame(() => {
+      listRef.current?.scrollToIndex({
+        index: 1,
+        animated: false,
+      });
+    });
+  }, [pageW, visibleWeek]);
+
+  const handlePageChange = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!pageW || pageChangeHandled.current) return;
+
+    const page = Math.round(e.nativeEvent.contentOffset.x / pageW);
+    const direction = page - 1;
+    if (direction === 0 || Math.abs(direction) > 1) return;
+
+    pageChangeHandled.current = true;
+    setHomeDateISO(getLocalDateISO(addWeeks(selectedDate, direction)));
   };
 
   const DayNames = () => (
@@ -145,10 +159,15 @@ export default function WeekCard() {
     >
       <View style={styles.row}>
         {dates.map((d, i) => {
-          const isSelected = isSameDay(d, selectedDate);
+          const dateISO = getLocalDateISO(d);
+          const isSelected = dateISO === homeDateISO;
+          const isToday = dateISO === getLocalDateISO();
+          const activity = activityByDate[dateISO];
+          const completedCount = activity?.completedCount ?? 0;
+          const unfinishedCount = activity?.unfinishedCount ?? 0;
           return (
             <View
-              key={d.toISOString()}
+              key={dateISO}
               style={[
                 styles.slot,
                 styles.dateCell,
@@ -157,7 +176,9 @@ export default function WeekCard() {
                   marginRight: i < COLS - 1 ? GAP : 0,
                   borderColor: isSelected
                     ? t.colors.primary
-                    : t.colors.border,
+                    : isToday
+                      ? t.colors.borderStrong
+                      : t.colors.border,
                   backgroundColor: isSelected
                     ? t.colors.surfaceSecondary
                     : "transparent",
@@ -173,11 +194,35 @@ export default function WeekCard() {
               >
                 {format(d, "d")}
               </Text>
+              {activity && (
+                <View style={styles.activityDots} pointerEvents="none">
+                  {completedCount > 0 && (
+                    <View
+                      style={[
+                        styles.activityDot,
+                        { backgroundColor: t.colors.success },
+                      ]}
+                    />
+                  )}
+                  {unfinishedCount > 0 && (
+                    <View
+                      style={[
+                        styles.activityDot,
+                        { backgroundColor: t.colors.warning },
+                      ]}
+                    />
+                  )}
+                </View>
+              )}
 
-              {/* Tap to select (only affects current page; swipe will re-anchor) */}
               <Pressable
-                onPress={() => setHomeDateISO(format(d, "yyyy-MM-dd"))}
+                onPress={() => setHomeDateISO(dateISO)}
                 style={StyleSheet.absoluteFill}
+                accessibilityRole="button"
+                accessibilityLabel={`${format(d, "EEEE, d MMMM yyyy")}${
+                  isToday ? ", today" : ""
+                }, ${completedCount} completed workouts, ${unfinishedCount} in progress`}
+                accessibilityState={{ selected: isSelected }}
               />
             </View>
           );
@@ -236,6 +281,15 @@ export default function WeekCard() {
                 index,
               })}
               initialNumToRender={3}
+              onScroll={(e) => {
+                if (!pageW) return;
+
+                // A page change is ready again once the list is back in the middle.
+                if (Math.abs(e.nativeEvent.contentOffset.x - pageW) < 1) {
+                  pageChangeHandled.current = false;
+                }
+              }}
+              scrollEventThrottle={16}
               onMomentumScrollEnd={handlePageChange}
               removeClippedSubviews={false}
             />
@@ -262,10 +316,16 @@ export default function WeekCard() {
               </Text>
             </Pressable>
 
-            {/* Print your "X" variable (the selected full date) */}
-            <Text style={[styles.selectedLabel, { color: t.colors.textMuted }]}>
-              Selected: {homeDateISO}
-            </Text>
+            <Pressable
+              onPress={() => setHomeDateISO(getLocalDateISO())}
+              accessibilityRole="button"
+              accessibilityLabel="Return to today"
+              style={styles.todayAction}
+            >
+              <Text style={{ color: t.colors.primary, fontWeight: "700" }}>
+                Today
+              </Text>
+            </Pressable>
           </>
         )}
       </View>
@@ -282,29 +342,29 @@ const styles = StyleSheet.create({
   },
 
   headerRow: {
-  flexDirection: "row",
-  alignItems: "center",
-  justifyContent: "space-between",
-  marginBottom: 10,
-},
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 10,
+  },
 
-headerSpacer: {
-  width: 36, // MUST match headerAction touch width
-},
+  headerSpacer: {
+    width: 36, // MUST match headerAction touch width
+  },
 
-headerCentered: {
-  flex: 1,
-  textAlign: "center",
-  fontSize: 12,
-  fontWeight: "900",
-  letterSpacing: 0.8,
-},
+  headerCentered: {
+    flex: 1,
+    textAlign: "center",
+    fontSize: 12,
+    fontWeight: "900",
+    letterSpacing: 0.8,
+  },
 
-headerAction: {
-  width: 36,
-  alignItems: "center",
-  justifyContent: "center",
-},
+  headerAction: {
+    width: 36,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 
   weekRowContainer: {},
   row: { flexDirection: "row", alignItems: "center" },
@@ -315,9 +375,21 @@ headerAction: {
   dateCell: { paddingVertical: 10, borderRadius: 10, borderWidth: 1 },
   dateText: { fontSize: 16, fontWeight: "800" },
 
-  selectedLabel: {
-    marginTop: 10,
-    textAlign: "center",
-    fontWeight: "700",
+  todayAction: {
+    alignSelf: "center",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+
+  activityDots: {
+    position: "absolute",
+    bottom: 2,
+    flexDirection: "row",
+    gap: 3,
+  },
+  activityDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
   },
 });

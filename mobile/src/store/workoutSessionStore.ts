@@ -8,6 +8,7 @@ import {
 } from "../types/workout";
 import * as Crypto from "expo-crypto";
 import { exercises } from "../mocks/exercises.mock";
+import { getLocalDateISO, parseLocalDate } from "../utils/dateUtils";
 
 type WorkoutSessionStore = {
   activeSession: WorkoutSession | null;
@@ -15,7 +16,7 @@ type WorkoutSessionStore = {
 
   completeWorkout: (effort: WorkoutEffortType | null) => void;
 
-  startWorkout: () => void;
+  startWorkout: (workoutDate?:string) => string | null;
   openWorkout: (sessionId: string) => boolean;
   resetWorkout: () => void;
   updateNotes: (notes: string) => void;
@@ -88,24 +89,36 @@ export const useWorkoutSessionStore = create<WorkoutSessionStore>(
         };
       }),
 
-    startWorkout: () =>
-      set((state) => {
-        return {
-          sessions: state.activeSession
-            ? [...state.sessions, state.activeSession]
-            : state.sessions,
-          activeSession: {
-            id: Crypto.randomUUID(),
-            name: "Freestyle Session",
-            instructions: null,
-            startedAt: new Date().toISOString(),
-            exercises: [],
-            notes: "",
-            effort: null,
-            completedAt: null,
-          },
-        };
-      }),
+    startWorkout: (workoutDate) => {
+      const now = new Date();
+      const today = getLocalDateISO(now);
+      const assignedDate = workoutDate ?? today;
+
+      if (parseLocalDate(assignedDate) === null || assignedDate > today) {
+        return null;
+      }
+
+      const session: WorkoutSession = {
+        id: Crypto.randomUUID(),
+        name: "Freestyle Session",
+        instructions: null,
+        workoutDate: assignedDate,
+        startedAt: now.toISOString(),
+        exercises: [],
+        notes: "",
+        effort: null,
+        completedAt: null,
+      };
+
+      set((state) => ({
+        sessions: state.activeSession
+          ? [...state.sessions, state.activeSession]
+          : state.sessions,
+        activeSession: session,
+      }));
+
+      return session.id;
+    },
 
     addExercise: (exerciseId) =>
       set((state) => {

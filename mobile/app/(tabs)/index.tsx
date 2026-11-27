@@ -1,5 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
+import { format } from "date-fns";
 import { useRouter } from "expo-router";
+import { useDateStore } from "@/src/store/dateStore";
+import { getWorkoutDate } from "@/src/features/workout/utils/workoutDate";
+import { parseLocalDate } from "@/src/utils/dateUtils";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { FlatList, Pressable, Text, StyleSheet } from "react-native";
 import { BaseLayout } from "@/src/components/BaseLayout";
@@ -19,9 +23,37 @@ export default function HomeScreen() {
   const startWorkout = useWorkoutSessionStore((s) => s.startWorkout);
   const activeSession = useWorkoutSessionStore((s) => s.activeSession);
   const sessions = useWorkoutSessionStore((s) => s.sessions);
-  const avalaibleSessions = activeSession
-    ? [activeSession, ...sessions]
-    : sessions;
+  const homeDateISO = useDateStore((s) => s.homeDateISO);
+
+  const allSessions = useMemo(
+    () => (activeSession ? [activeSession, ...sessions] : sessions),
+    [activeSession, sessions],
+  );
+
+  const selectedSessions = useMemo(
+    () =>
+      allSessions
+        .filter((session) => getWorkoutDate(session) === homeDateISO)
+        .sort((a, b) => {
+          const aTime = Date.parse(a.startedAt);
+          const bTime = Date.parse(b.startedAt);
+          const validATime = Number.isFinite(aTime) ? aTime : -Infinity;
+          const validBTime = Number.isFinite(bTime) ? bTime : -Infinity;
+
+          if (validATime !== validBTime) {
+            return validBTime - validATime;
+          }
+
+          return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+        }),
+    [allSessions, homeDateISO],
+  );
+
+  const selectedDate = parseLocalDate(homeDateISO);
+  const selectedDateLabel = selectedDate
+    ? format(selectedDate, "EEEE, d MMMM yyyy")
+    : homeDateISO;
+  const workoutCount = selectedSessions.length;
   const [addMenuVisible, setAddMenuVisible] = useState(false);
 
   // load profile once when logged in
@@ -62,17 +94,20 @@ export default function HomeScreen() {
       <WeekDays />
 
       <Text style={[styles.subtitle, { color: t.colors.text }]}>
-        All workout sessions
+        {selectedDateLabel} · {workoutCount}{" "}
+        {workoutCount === 1 ? "workout" : "workouts"}
       </Text>
 
       <FlatList
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: 88 }}
-        data={avalaibleSessions}
+        data={selectedSessions}
         keyExtractor={(session) => session.id}
         ListEmptyComponent={
           <Text style={{ color: t.colors.textMuted }}>
-            No workout sessions yet.
+            {allSessions.length === 0
+              ? "No workout sessions yet."
+              : "No workouts recorded for this date."}
           </Text>
         }
         renderItem={({ item }) => (
@@ -95,7 +130,7 @@ export default function HomeScreen() {
             <Text style={{ color: t.colors.textMuted }}>
               {item.completedAt ? "Completed" : "In progress"}
               {" · "}
-              {new Date(item.startedAt).toLocaleDateString()}
+              {getWorkoutDate(item) ?? "Date unavailable"}
             </Text>
           </Pressable>
         )}
