@@ -1,5 +1,55 @@
 # Dev Log
 
+## 2026-11-28
+
+- Continued working on the Home screen and workout session management.
+- Connected both workout creation entry points to the selected calendar date.
+- Prevented workout creation on future dates and duplicate sessions caused by rapid taps.
+- Updated the Freestyle screen to display the assigned workout date and preserve the selected date when returning Home.
+
+### Home and Calendar
+
+- Redesigned the weekly calendar with a month/year header, circular date selection and activity indicators.
+- Integrated the selected date, workout count and Add Workout action into the calendar.
+- Preserved weekly navigation and shared date selection with the monthly calendar.
+- Created reusable workout cards showing session status, exercise counts, logged sets and muscles trained.
+- Added exercise completion progress bars to unfinished workouts.
+- Replaced the mock dashboard statistics with real workout data:
+  - Weekly training days against the user's training goal.
+  - Logged sets from completed workouts during the current week.
+  - Total completed workouts.
+- Added contextual colours and messages depending on weekly goal progress.
+- Improved Home scrolling and empty states while keeping the floating activity button accessible.
+
+### Workout Session Management
+
+- Added workout deletion by session ID with a confirmation dialog.
+- Supported deletion of both active and stored workout sessions.
+- Prevented repeated workout completion from overwriting existing completion metadata.
+
+### Reliability and Cleanup
+
+- Added error handling for failed profile requests to prevent the weekly goal from remaining in a loading state.
+- Added current-date refresh when the application resumes, regains focus or reaches midnight.
+- Cleaned up unused variables, imports and other ESLint warnings.
+- ESLint now reports zero errors and one remaining warning.
+- Deferred the root layout effect dependency warning for a focused authentication review.
+
+### Testing
+
+- Manually tested the calendar redesign, workout cards and workout deletion.
+- Reviewed the workout statistics, date handling and session lifecycle.
+- Final TypeScript verification and some Android edge-case checks remain pending.
+- Actual midnight rollover and exact completion metadata preservation still need explicit verification.
+
+### Next Steps
+
+- Perform a read-only review of the frontend architecture, naming conventions and code organization.
+- Review authentication and readiness for local persistence.
+- Introduce automated tests for the workout store and core utility functions.
+- Apply targeted architectural improvements where necessary.
+- Continue with local persistence.
+  
 ## 2026-11-27
 
 - Started working on M3 — Home Integration & Dashboard.
