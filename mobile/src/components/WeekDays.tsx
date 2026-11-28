@@ -13,7 +13,6 @@ import {
   format,
   startOfWeek,
   addWeeks,
-  getWeek,
   addDays,
   isSameWeek,
 } from "date-fns";
@@ -31,7 +30,16 @@ function buildWeek(baseDate: Date) {
   return Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
 }
 
-export default function WeekCard() {
+type Props = {
+  onAddWorkout: () => void;
+  canCreateWorkout: boolean;
+  workoutCount: number;
+};
+export default function WeekCard({
+  onAddWorkout,
+  canCreateWorkout,
+  workoutCount,
+}: Props) {
   const t = useTheme();
 
   // Width and paging
@@ -80,10 +88,16 @@ export default function WeekCard() {
     [visibleWeek],
   );
 
-  const weekNumber = getWeek(visibleWeek, {
-    weekStartsOn: 1,
-    firstWeekContainsDate: 4,
-  });
+  const weekEnd = addDays(visibleWeek, 6);
+
+  const monthLabel =
+    visibleWeek.getFullYear() !== weekEnd.getFullYear()
+      ? `${format(visibleWeek, "MMM yyyy")}–${format(weekEnd, "MMM yyyy")}`
+      : visibleWeek.getMonth() !== weekEnd.getMonth()
+        ? `${format(visibleWeek, "MMM")}–${format(weekEnd, "MMM yyyy")}`
+        : format(visibleWeek, "MMMM yyyy");
+
+  const selectedDateLabel = format(selectedDate, "EEEE, d MMM");
 
   // widths from container
   // cell width except Sunday
@@ -165,66 +179,70 @@ export default function WeekCard() {
           const activity = activityByDate[dateISO];
           const completedCount = activity?.completedCount ?? 0;
           const unfinishedCount = activity?.unfinishedCount ?? 0;
+          const circleSize = Math.min(cellW, 36);
+
           return (
-            <View
+            <Pressable
               key={dateISO}
+              onPress={() => setHomeDateISO(dateISO)}
+              accessibilityRole="button"
+              accessibilityLabel={`${format(d, "EEEE, d MMMM yyyy")}${
+                isToday ? ", today" : ""
+              }, ${completedCount} completed workouts, ${unfinishedCount} in progress`}
+              accessibilityState={{ selected: isSelected }}
               style={[
                 styles.slot,
                 styles.dateCell,
                 {
                   width: i === COLS - 1 ? lastCellW : cellW,
                   marginRight: i < COLS - 1 ? GAP : 0,
-                  borderColor: isSelected
-                    ? t.colors.primary
-                    : isToday
-                      ? t.colors.borderStrong
-                      : t.colors.border,
-                  backgroundColor: isSelected
-                    ? t.colors.surfaceSecondary
-                    : "transparent",
                 },
               ]}
             >
-              <Text
+              <View
                 style={[
-                  styles.dateText,
-                  { color: t.colors.text },
-                  isSelected && { fontWeight: "900" },
+                  styles.dateCircle,
+                  {
+                    width: circleSize,
+                    height: circleSize,
+                    backgroundColor: isSelected
+                      ? t.colors.primary
+                      : "transparent",
+                    borderColor: isToday ? t.colors.primary : "transparent",
+                  },
                 ]}
               >
-                {format(d, "d")}
-              </Text>
-              {activity && (
-                <View style={styles.activityDots} pointerEvents="none">
-                  {completedCount > 0 && (
-                    <View
-                      style={[
-                        styles.activityDot,
-                        { backgroundColor: t.colors.success },
-                      ]}
-                    />
-                  )}
-                  {unfinishedCount > 0 && (
-                    <View
-                      style={[
-                        styles.activityDot,
-                        { backgroundColor: t.colors.warning },
-                      ]}
-                    />
-                  )}
-                </View>
-              )}
+                <Text
+                  style={[
+                    styles.dateText,
+                    {
+                      color: isSelected ? t.colors.onPrimary : t.colors.text,
+                    },
+                  ]}
+                >
+                  {format(d, "d")}
+                </Text>
+              </View>
 
-              <Pressable
-                onPress={() => setHomeDateISO(dateISO)}
-                style={StyleSheet.absoluteFill}
-                accessibilityRole="button"
-                accessibilityLabel={`${format(d, "EEEE, d MMMM yyyy")}${
-                  isToday ? ", today" : ""
-                }, ${completedCount} completed workouts, ${unfinishedCount} in progress`}
-                accessibilityState={{ selected: isSelected }}
-              />
-            </View>
+              <View style={styles.activityDots}>
+                {completedCount > 0 && (
+                  <View
+                    style={[
+                      styles.activityDot,
+                      { backgroundColor: t.colors.success },
+                    ]}
+                  />
+                )}
+                {unfinishedCount > 0 && (
+                  <View
+                    style={[
+                      styles.activityDot,
+                      { backgroundColor: t.colors.warning },
+                    ]}
+                  />
+                )}
+              </View>
+            </Pressable>
           );
         })}
       </View>
@@ -241,24 +259,39 @@ export default function WeekCard() {
         ) : (
           <>
             <View style={styles.headerRow}>
-              {/* empty space in order to week be in the center */}
-              <View style={styles.headerSpacer} />
               <Text
-                style={[styles.headerCentered, { color: t.colors.text }]}
-                numberOfLines={1}
+                style={[styles.monthTitle, { color: t.colors.text }]}
+                numberOfLines={2}
               >
-                Week: {weekNumber}
+                {monthLabel}
               </Text>
 
-              <Link href="/(modals)/calendar" asChild>
-                <Pressable style={styles.headerAction} hitSlop={20}>
-                  <Ionicons
-                    name="calendar-outline"
-                    size={20}
-                    color={t.colors.text}
-                  />
+              <View style={styles.headerActions}>
+                <Pressable
+                  onPress={() => setHomeDateISO(getLocalDateISO())}
+                  accessibilityRole="button"
+                  accessibilityLabel="Select today"
+                  style={styles.todayAction}
+                >
+                  <Text style={[styles.todayText, { color: t.colors.primary }]}>
+                    Today
+                  </Text>
                 </Pressable>
-              </Link>
+
+                <Link href="/(modals)/calendar" asChild>
+                  <Pressable
+                    style={styles.headerAction}
+                    accessibilityRole="button"
+                    accessibilityLabel="Open month calendar"
+                  >
+                    <Ionicons
+                      name="calendar-outline"
+                      size={20}
+                      color={t.colors.text}
+                    />
+                  </Pressable>
+                </Link>
+              </View>
             </View>
 
             <DayNames />
@@ -302,30 +335,41 @@ export default function WeekCard() {
                 marginVertical: 12,
               }}
             />
-            <Pressable onPress={() => console.log("ADD it!")}>
-              {/* <Ionicons name={"add"} size={20} color={"#697657"} style={styles.icon} /> */}
-              <Text
-                style={{
-                  color: t.colors.primary,
-                  paddingHorizontal: 12,
-                  textDecorationLine: "underline",
-                  fontWeight: "900",
-                }}
-              >
-                Add Workout
-              </Text>
-            </Pressable>
+            <View style={styles.footerRow}>
+              <View style={styles.footerDetails}>
+                <Text style={[styles.selectedDate, { color: t.colors.text }]}>
+                  {selectedDateLabel}
+                </Text>
+                <Text
+                  style={[styles.workoutCount, { color: t.colors.textMuted }]}
+                >
+                  {workoutCount} {workoutCount === 1 ? "workout" : "workouts"}
+                </Text>
+              </View>
 
-            <Pressable
-              onPress={() => setHomeDateISO(getLocalDateISO())}
-              accessibilityRole="button"
-              accessibilityLabel="Return to today"
-              style={styles.todayAction}
-            >
-              <Text style={{ color: t.colors.primary, fontWeight: "700" }}>
-                Today
-              </Text>
-            </Pressable>
+              <Pressable
+                onPress={onAddWorkout}
+                disabled={!canCreateWorkout}
+                accessibilityRole="button"
+                accessibilityLabel="Add freestyle workout for the selected date"
+                accessibilityState={{ disabled: !canCreateWorkout }}
+                style={({ pressed }) => [
+                  styles.addWorkoutButton,
+                  {
+                    backgroundColor: t.colors.surfaceSecondary,
+                    borderColor: t.colors.border,
+                    opacity: !canCreateWorkout ? 0.45 : pressed ? 0.8 : 1,
+                  },
+                ]}
+              >
+                <Ionicons name="add" size={18} color={t.colors.primary} />
+                <Text
+                  style={[styles.addWorkoutText, { color: t.colors.primary }]}
+                >
+                  Add Workout
+                </Text>
+              </Pressable>
+            </View>
           </>
         )}
       </View>
@@ -335,61 +379,109 @@ export default function WeekCard() {
 
 const styles = StyleSheet.create({
   title: {
-    fontWeight: "900",
     textAlign: "center",
-    marginBottom: 8,
-    letterSpacing: 0.6,
+    fontWeight: "600",
   },
-
   headerRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
+    gap: 8,
     marginBottom: 10,
   },
-
-  headerSpacer: {
-    width: 36, // MUST match headerAction touch width
-  },
-
-  headerCentered: {
+  monthTitle: {
     flex: 1,
-    textAlign: "center",
-    fontSize: 12,
-    fontWeight: "900",
-    letterSpacing: 0.8,
+    fontSize: 16,
+    fontWeight: "600",
   },
-
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
   headerAction: {
-    width: 36,
+    width: 40,
+    height: 40,
     alignItems: "center",
     justifyContent: "center",
   },
-
-  weekRowContainer: {},
-  row: { flexDirection: "row", alignItems: "center" },
-  slot: { alignItems: "center", justifyContent: "center" },
-
-  dayName: { fontWeight: "700", textAlign: "center", fontSize: 12 },
-
-  dateCell: { paddingVertical: 10, borderRadius: 10, borderWidth: 1 },
-  dateText: { fontSize: 16, fontWeight: "800" },
-
   todayAction: {
-    alignSelf: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    minHeight: 40,
+    paddingHorizontal: 8,
+    justifyContent: "center",
   },
-
-  activityDots: {
-    position: "absolute",
-    bottom: 2,
+  todayText: {
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  weekRowContainer: {},
+  row: {
     flexDirection: "row",
+    alignItems: "center",
+  },
+  slot: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dayName: {
+    fontSize: 12,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  dateCell: {
+    paddingTop: 4,
+  },
+  dateCircle: {
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dateText: {
+    fontSize: 16,
+    fontWeight: "600",
+  },
+  activityDots: {
+    height: 10,
+    marginTop: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     gap: 3,
   },
   activityDot: {
     width: 5,
     height: 5,
     borderRadius: 3,
+  },
+  footerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  footerDetails: {
+    flex: 1,
+    gap: 4,
+  },
+  selectedDate: {
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  workoutCount: {
+    fontSize: 12,
+  },
+  addWorkoutButton: {
+    minHeight: 40,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  addWorkoutText: {
+    fontSize: 12,
+    fontWeight: "600",
   },
 });

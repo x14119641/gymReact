@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import type { ProfileUserRecord } from "@/src/types/user";
 import { loadMyProfile } from "../services/profile";
-import { persist } from "zustand/middleware";
 
 type ProfileStatus = "idle" | "loading" | "ready" | "missing" | "error";
 
@@ -23,8 +22,17 @@ export const userProfileRecord = create<ProfileRecordState>()((set) => ({
 
   loadProfileMe: async () => {
     set({ status: "loading", error: null });
-    const res = await loadMyProfile();
-    console.log("[profileStore] loadMyProfile result:", res);
+    const res = await loadMyProfile().catch((error: unknown) => {
+      set({
+        status: "error",
+        error:
+          error instanceof Error
+            ? error.message
+            : "Unable to load your profile.",
+      });
+
+      throw error;
+    });
 
     const isMissing =
       res == null || // null or undefined
@@ -34,10 +42,8 @@ export const userProfileRecord = create<ProfileRecordState>()((set) => ({
 
     if (isMissing) {
       set({ status: "missing", profile: null });
-      console.log("[profileStore] setting missing");
       return;
     }
     set({ status: "ready", profile: res });
-    console.log("[profileStore] setting ready");
   },
 }));

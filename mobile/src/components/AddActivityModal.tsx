@@ -4,23 +4,19 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 
 type Props = {
   visible: boolean;
+  dateLabel: string;
+  freestyleDisabled: boolean;
   onClose: () => void;
   onFreestylePress: () => void;
 };
 export function AddActivityModal({
   visible,
+  dateLabel,
+  freestyleDisabled,
   onClose,
   onFreestylePress,
 }: Props) {
   const t = useTheme();
-  const today = new Date();
-
-  const formattedDate = today.toLocaleDateString("en-GB", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  });
-
 
   return (
     <Modal
@@ -39,7 +35,7 @@ export function AddActivityModal({
               Add Work Session
             </Text>
             <Text style={[styles.date, { color: t.colors.textMuted }]}>
-              {formattedDate}
+              {dateLabel}
             </Text>
           </View>
           {/* Wee add a "view/contaner" to add "gap" spaces between the "buttons" */}
@@ -47,11 +43,14 @@ export function AddActivityModal({
             {/* Freestyle workout */}
             <Pressable
               onPress={onFreestylePress}
+              disabled={freestyleDisabled}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: freestyleDisabled }}
               style={[
                 styles.optionRow,
                 {
                   borderColor: t.colors.border,
-                  // backgroundColor: t.colors.surfaceSecondary,
+                  opacity: freestyleDisabled ? 0.45 : 1,
                 },
               ]}
             >
@@ -72,7 +71,9 @@ export function AddActivityModal({
                     { color: t.colors.textMuted },
                   ]}
                 >
-                  Start an empty workout
+                  {freestyleDisabled
+                    ? "Workouts can only be logged for today or past dates"
+                    : "Start an empty workout"}
                 </Text>
               </View>
 

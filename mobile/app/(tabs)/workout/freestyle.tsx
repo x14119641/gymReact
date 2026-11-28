@@ -20,6 +20,9 @@ import { ExerciseOptionsModal } from "@/src/features/workout/components/Exercise
 import { ExerciseConfigModal } from "@/src/features/workout/components/ExerciseConfigModal";
 import { WorkoutExerciseTable } from "@/src/features/workout/components/WorkoutExerciseTable";
 import { WorkoutCompletionModal } from "@/src/features/workout/components/WorkoutCompletionModal";
+import { useDateStore } from "@/src/store/dateStore";
+import { getWorkoutDate } from "@/src/features/workout/utils/workoutDate";
+import { parseLocalDate } from "@/src/utils/dateUtils";
 
 function FreestyleWorkoutEditor() {
   const t = useTheme();
@@ -52,13 +55,29 @@ function FreestyleWorkoutEditor() {
   );
   const [completionVisible, setCompletionVisible] = useState(false);
 
-  const today = new Date();
+  // Session date
+  const setHomeDateISO = useDateStore((state) => state.setHomeDateISO);
 
-  const formattedDate = today.toLocaleDateString(undefined, {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  });
+  const workoutDate = activeSession ? getWorkoutDate(activeSession) : null;
+
+  const assignedDate = workoutDate ? parseLocalDate(workoutDate) : null;
+
+  const formattedDate = assignedDate
+    ? assignedDate.toLocaleDateString(undefined, {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      })
+    : "Date unavailable";
+
+  useFocusEffect(
+    useCallback(() => {
+      if (workoutDate !== null) {
+        setHomeDateISO(workoutDate);
+      }
+    }, [workoutDate, setHomeDateISO]),
+  );
 
   const [activeTab, setActiveTab] = useState<"exercises" | "notes">(
     "exercises",

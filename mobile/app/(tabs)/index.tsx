@@ -1,11 +1,19 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import { format } from "date-fns";
-import { useRouter } from "expo-router";
+import { useRouter, useFocusEffect } from "expo-router";
 import { useDateStore } from "@/src/store/dateStore";
 import { getWorkoutDate } from "@/src/features/workout/utils/workoutDate";
-import { parseLocalDate } from "@/src/utils/dateUtils";
+import { parseLocalDate, getLocalDateISO } from "@/src/utils/dateUtils";
 import { useTheme } from "@/src/theme/ThemeProvider";
-import { FlatList, Pressable, Text, StyleSheet } from "react-native";
+import {
+  AppState,
+  FlatList,
+  Pressable,
+  Text,
+  StyleSheet,
+  View,
+  Alert,
+} from "react-native";
 import { BaseLayout } from "@/src/components/BaseLayout";
 import { useAuth } from "@/src/store/auth";
 import { userProfileRecord } from "@/src/store/profile";
@@ -13,6 +21,12 @@ import WeekDays from "@/src/components/WeekDays";
 import HeroStatsCard from "@/src/components/HeroStatsCard";
 import { AddActivityModal } from "@/src/components/AddActivityModal";
 import { useWorkoutSessionStore } from "@/src/store/workoutSessionStore";
+import { WorkoutCard } from "@/src/features/workout/components/WorkoutCard";
+import {
+  getWeeklyTrainingGoal,
+  getWorkoutStatistics,
+} from "@/src/features/workout/utils/workoutStatistics";
+import { exercises } from "@/src/mocks/exercises.mock";
 
 export default function HomeScreen() {
   const t = useTheme();
@@ -20,10 +34,21 @@ export default function HomeScreen() {
   const accessToken = useAuth((s) => s.accessToken);
   const user = useAuth((s) => s.user);
   const status = userProfileRecord((s) => s.status);
+  const profile = userProfileRecord((s) => s.profile);
   const startWorkout = useWorkoutSessionStore((s) => s.startWorkout);
+  const deleteWorkout = useWorkoutSessionStore((s) => s.deleteWorkout);
   const activeSession = useWorkoutSessionStore((s) => s.activeSession);
   const sessions = useWorkoutSessionStore((s) => s.sessions);
   const homeDateISO = useDateStore((s) => s.homeDateISO);
+  const [statisticsDate, setStatisticsDate] = useState(() => new Date());
+  const weeklyGoal =
+    status === "ready" ? getWeeklyTrainingGoal(profile?.days_per_week) : null;
+  const workoutStatistics = getWorkoutStatistics(
+    activeSession,
+    sessions,
+    exercises,
+    statisticsDate,
+  );
 
   const allSessions = useMemo(
     () => (activeSession ? [activeSession, ...sessions] : sessions),
@@ -56,10 +81,107 @@ export default function HomeScreen() {
   const workoutCount = selectedSessions.length;
   const [addMenuVisible, setAddMenuVisible] = useState(false);
 
+  const creatingWorkoutRef = useRef(false);
+  const canCreateWorkout =
+    selectedDate !== null && homeDateISO <= getLocalDateISO();
+  // Avoid double tap vreating a second session
+  useFocusEffect(
+    useCallback(() => {
+      creatingWorkoutRef.current = false;
+
+      let midnightTimer: ReturnType<typeof setTimeout> | null = null;
+
+      const clearMidnightTimer = () => {
+        if (midnightTimer !== null) {
+          clearTimeout(midnightTimer);
+          midnightTimer = null;
+        }
+      };
+
+      const refreshDate = () => {
+        clearMidnightTimer();
+
+        const now = new Date();
+        setStatisticsDate(now);
+
+        const nextMidnight = new Date(
+          now.getFullYear(),
+          now.getMonth(),
+          now.getDate() + 1,
+        );
+
+        midnightTimer = setTimeout(
+          refreshDate,
+          nextMidnight.getTime() - now.getTime() + 100,
+        );
+      };
+
+      refreshDate();
+
+      const subscription = AppState.addEventListener("change", (state) => {
+        if (state === "active") {
+          refreshDate();
+        } else {
+          clearMidnightTimer();
+        }
+      });
+
+      return () => {
+        clearMidnightTimer();
+        subscription.remove();
+      };
+    }, []),
+  );
+
+  const handleStartFreestyle = () => {
+    if (creatingWorkoutRef.current) return;
+
+    // Read the current selection at the moment of the tap.
+    const workoutDate = useDateStore.getState().homeDateISO;
+
+    if (
+      parseLocalDate(workoutDate) === null ||
+      workoutDate > getLocalDateISO()
+    ) {
+      return;
+    }
+
+    creatingWorkoutRef.current = true;
+
+    const sessionId = startWorkout(workoutDate);
+
+    if (sessionId === null) {
+      creatingWorkoutRef.current = false;
+      return;
+    }
+
+    setAddMenuVisible(false);
+
+    router.push({
+      pathname: "/workout/freestyle",
+      params: { sessionId },
+    });
+  };
+
+  const handleDeleteWorkout = (sessionId: string, workoutName: string) => {
+    Alert.alert(
+      "Delete workout?",
+      `Delete "${workoutName}"? This cannot be undone.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => deleteWorkout(sessionId),
+        },
+      ],
+    );
+  };
+
   // load profile once when logged in
   useEffect(() => {
     if (!accessToken || !user) return;
-    if (status !== "idle" && status !== "error") return;
+    if (status !== "idle") return;
 
     userProfileRecord
       .getState()
@@ -82,59 +204,93 @@ export default function HomeScreen() {
 
   return (
     <BaseLayout>
-      <HeroStatsCard
-        username={user?.username}
-        strengthScore={75}
-        streakDays={3}
-        fatigueLevel="yellow"
-        // fatigueText="Rising"
-        coachNote="Volume tight. Keep 1-2 reps n reserve."
-      />
-
-      <WeekDays />
-
-      <Text style={[styles.subtitle, { color: t.colors.text }]}>
-        {selectedDateLabel} · {workoutCount}{" "}
-        {workoutCount === 1 ? "workout" : "workouts"}
-      </Text>
-
       <FlatList
-        style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: 88 }}
+        style={{ flex: 1, marginRight: -8 }}
+        contentContainerStyle={{
+          paddingBottom: 88,
+          paddingRight: 8,
+        }}
         data={selectedSessions}
         keyExtractor={(session) => session.id}
+        ListHeaderComponent={
+          <>
+            <HeroStatsCard
+              username={user?.username}
+              weeklyGoal={weeklyGoal}
+              goalLoading={status === "idle" || status === "loading"}
+              trainingDaysThisWeek={workoutStatistics.trainingDaysThisWeek}
+              loggedSetsThisWeek={workoutStatistics.loggedSetsThisWeek}
+              totalCompletedWorkouts={workoutStatistics.totalCompletedWorkouts}
+            />
+
+            <WeekDays
+              onAddWorkout={handleStartFreestyle}
+              canCreateWorkout={canCreateWorkout}
+              workoutCount={workoutCount}
+            />
+          </>
+        }
         ListEmptyComponent={
-          <Text style={{ color: t.colors.textMuted }}>
-            {allSessions.length === 0
-              ? "No workout sessions yet."
-              : "No workouts recorded for this date."}
-          </Text>
+          allSessions.length === 0 ? (
+            <View style={styles.emptyState}>
+              <Text style={[styles.emptyTitle, { color: t.colors.text }]}>
+                Your training starts here
+              </Text>
+
+              <Text
+                style={[styles.emptyDescription, { color: t.colors.textMuted }]}
+              >
+                {canCreateWorkout
+                  ? "Log your first workout for the selected date to start tracking your training."
+                  : "Choose today or a past date to log your first workout."}
+              </Text>
+
+              <Pressable
+                onPress={handleStartFreestyle}
+                disabled={!canCreateWorkout}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !canCreateWorkout }}
+                style={({ pressed }) => [
+                  styles.firstWorkoutButton,
+                  {
+                    backgroundColor: t.colors.primary,
+                    opacity: !canCreateWorkout ? 0.45 : pressed ? 0.8 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.firstWorkoutButtonText,
+                    { color: t.colors.onPrimary },
+                  ]}
+                >
+                  Start your first workout
+                </Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={styles.emptyState}>
+              <Text
+                style={[styles.emptyDescription, { color: t.colors.textMuted }]}
+              >
+                No workouts recorded for this date.
+              </Text>
+            </View>
+          )
         }
         renderItem={({ item }) => (
-          <Pressable
+          <WorkoutCard
+            session={item}
+            onDeletePress={() => handleDeleteWorkout(item.id, item.name)}
             onPress={() =>
               router.push({
                 pathname: "/workout/freestyle",
                 params: { sessionId: item.id },
               })
             }
-            style={{
-              paddingVertical: 12,
-              borderBottomWidth: 1,
-              borderBlockColor: t.colors.border,
-            }}
-          >
-            <Text style={{ color: t.colors.text, fontWeight: "600" }}>
-              {item.name}
-            </Text>
-            <Text style={{ color: t.colors.textMuted }}>
-              {item.completedAt ? "Completed" : "In progress"}
-              {" · "}
-              {getWorkoutDate(item) ?? "Date unavailable"}
-            </Text>
-          </Pressable>
+          />
         )}
-      ></FlatList>
+      />
 
       <Pressable
         style={({ pressed }) => [
@@ -152,19 +308,10 @@ export default function HomeScreen() {
       </Pressable>
       <AddActivityModal
         visible={addMenuVisible}
+        dateLabel={selectedDateLabel}
+        freestyleDisabled={!canCreateWorkout}
         onClose={() => setAddMenuVisible(false)}
-        onFreestylePress={() => {
-          startWorkout();
-
-          const session = useWorkoutSessionStore.getState().activeSession;
-          if (!session) return;
-
-          setAddMenuVisible(false);
-          router.push({
-            pathname: "/workout/freestyle",
-            params: { sessionId: session.id },
-          });
-        }}
+        onFreestylePress={handleStartFreestyle}
       />
     </BaseLayout>
   );
@@ -187,9 +334,31 @@ const styles = StyleSheet.create({
     lineHeight: 32,
     fontWeight: "500",
   },
-  subtitle: {
-    fontWeight: "700",
-    marginTop: 16,
-    marginBottom: 8,
+  emptyState: {
+    alignItems: "center",
+    paddingVertical: 20,
+    gap: 12,
+  },
+  emptyTitle: {
+    fontSize: 18,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  emptyDescription: {
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: "center",
+  },
+  firstWorkoutButton: {
+    minHeight: 44,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  firstWorkoutButtonText: {
+    fontSize: 14,
+    fontWeight: "600",
   },
 });

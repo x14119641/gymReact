@@ -16,8 +16,9 @@ type WorkoutSessionStore = {
 
   completeWorkout: (effort: WorkoutEffortType | null) => void;
 
-  startWorkout: (workoutDate?:string) => string | null;
+  startWorkout: (workoutDate?: string) => string | null;
   openWorkout: (sessionId: string) => boolean;
+  deleteWorkout: (sessionId: string) => void;
   resetWorkout: () => void;
   updateNotes: (notes: string) => void;
   updateName: (name: string) => void;
@@ -77,6 +78,12 @@ export const useWorkoutSessionStore = create<WorkoutSessionStore>(
           },
         };
       }),
+    deleteWorkout: (sessionId) =>
+      set((state) => ({
+        activeSession:
+          state.activeSession?.id === sessionId ? null : state.activeSession,
+        sessions: state.sessions.filter((session) => session.id !== sessionId),
+      })),
     updateNotes: (notes) =>
       set((state) => {
         if (!state.activeSession) return state;
@@ -280,7 +287,11 @@ export const useWorkoutSessionStore = create<WorkoutSessionStore>(
       set((state) => {
         const session = state.activeSession;
 
-        if (!session || session.exercises.length === 0) {
+        if (
+          !session ||
+          session.completedAt != null ||
+          session.exercises.length === 0
+        ) {
           return state;
         }
 

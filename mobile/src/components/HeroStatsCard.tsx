@@ -1,157 +1,217 @@
-// src/components/HeroStatsCard.tsx
 import { View, Text, StyleSheet } from "react-native";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { SurfaceCard } from "@/src/components/SurfaceCard";
-
-type FatigueLevel = "green" | "yellow" | "red";
+import type { ComponentProps } from "react";
+import Ionicons from "@expo/vector-icons/Ionicons";
 
 type Props = {
   username?: string;
-  strengthScore: number;
-
-  streakDays?: number;
-  sessionsThisWeek?: number;
-
-  fatigueLevel: FatigueLevel;
-  coachNote: string;
+  weeklyGoal: number | null;
+  goalLoading: boolean;
+  trainingDaysThisWeek: number;
+  loggedSetsThisWeek: number;
+  totalCompletedWorkouts: number;
 };
 
 export default function HeroStatsCard({
   username,
-  strengthScore,
-  streakDays,
-  sessionsThisWeek,
-  fatigueLevel,
-  coachNote,
+  weeklyGoal,
+  goalLoading,
+  trainingDaysThisWeek,
+  loggedSetsThisWeek,
+  totalCompletedWorkouts,
 }: Props) {
   const t = useTheme();
 
-  const fatigueColor =
-    fatigueLevel === "green"
-      ? t.colors.success
-      : fatigueLevel === "yellow"
-      ? t.colors.warning
-      : t.colors.danger;
+  const remainingDays =
+    weeklyGoal === null ? null : weeklyGoal - trainingDaysThisWeek;
 
-  // const fatigueLabel =
-  //   fatigueLevel === "green" ? "GREEN" : fatigueLevel === "yellow" ? "YELLOW" : "RED";
+  const progress =
+    weeklyGoal === null ? null : Math.min(trainingDaysThisWeek / weeklyGoal, 1);
 
-  const momentumLine =
-    typeof streakDays === "number"
-      ? `🔥 ${streakDays} days in a row`
-      : typeof sessionsThisWeek === "number"
-      ? `🔥 ${sessionsThisWeek} sessions this week`
-      : "🔥 —";
+  let progressMessage: string;
+  let progressColor = t.colors.textMuted;
+  let progressIcon: ComponentProps<typeof Ionicons>["name"] =
+    "information-circle-outline";
+
+  if (remainingDays === null) {
+    progressMessage = goalLoading
+      ? "Loading your weekly goal…"
+      : "Weekly goal unavailable.";
+  } else if (trainingDaysThisWeek === 0) {
+    progressColor = t.colors.danger;
+    progressIcon = "alert-circle-outline";
+    progressMessage = "No training days yet";
+  } else if (remainingDays > 0) {
+    progressColor = t.colors.warning;
+    progressIcon = "time-outline";
+    progressMessage =
+      `${remainingDays} more training ` +
+      `${remainingDays === 1 ? "day" : "days"} to reach your goal`;
+  } else if (remainingDays === 0) {
+    progressColor = t.colors.success;
+    progressIcon = "checkmark-circle-outline";
+    progressMessage = "Weekly goal achieved!";
+  } else {
+    progressColor = t.colors.success;
+    progressIcon = "trophy-outline";
+    progressMessage = "Weekly goal exceeded!";
+  }
+
+  const trainingDaysLabel =
+    weeklyGoal === null
+      ? `${trainingDaysThisWeek} days`
+      : `${trainingDaysThisWeek} / ${weeklyGoal} days`;
 
   return (
-    <SurfaceCard style={{marginHorizontal:12, marginTop:12}}>
-
-        {/* Header */}
-        <View style={s.headerRow}>
-          <Text style={[s.header, { color: t.colors.text }]} numberOfLines={1}>
-            User: {username ? username.toUpperCase() : "-"}
-          </Text>
-
-          <View style={s.fatigue}>
-            <Text style={[s.headerChipText, { color: t.colors.text }]}>Fatigue</Text>
-            <View style={[s.dot, { backgroundColor: fatigueColor }]} />
-          </View>
-        </View>
-
-        {/* Stats row */}
-        <View style={s.statsRow}>
-          <View style={{ flex: 1, marginRight:12 }}>
-            <Text style={[s.label, { color: t.colors.textMuted }]}>STRENGTH</Text>
-            <Text style={[s.bigText, { color: t.colors.text }]}>{strengthScore}</Text>
-          </View>
-
-          {/* Vertical separator bar */}
-          <View style={[s.vRule, { backgroundColor: t.colors.border }]} />
-
-          <View style={{ flex: 1, marginLeft:12 }}>
-            <Text style={[s.label, { color: t.colors.textMuted }]}>MOMENTUM</Text>
-            <Text style={[s.midText, { color: t.colors.text }]}>{momentumLine}</Text>
-          </View>
-        </View>
-
-        {/* Horizontal separator bar */}
-        <View style={[s.hRule, { backgroundColor: t.colors.border }]} />
-
-        {/* Coach note */}
-        <Text style={[s.label, { color: t.colors.textMuted }]}>COACH NOTE</Text>
-        <Text style={[s.note, { color: t.colors.text }]} numberOfLines={2}>
-          {coachNote}
+    <SurfaceCard style={styles.card}>
+      <View>
+        <Text style={[styles.greeting, { color: t.colors.text }]}>
+          {username ? `Hello, ${username}!` : "Hello!"}
         </Text>
+      </View>
+
+      <View style={styles.goalHeader}>
+        <Text style={[styles.label, { color: t.colors.text }]}>
+          Weekly goal
+        </Text>
+        <Text style={[styles.goalCount, { color: progressColor }]}>
+          {trainingDaysLabel}
+        </Text>
+      </View>
+
+      {progress !== null && (
+        <View
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel="Weekly training goal"
+          accessibilityValue={{
+            min: 0,
+            max: 100,
+            now: Math.round(progress * 100),
+            text: `${trainingDaysThisWeek} of ${weeklyGoal} training days`,
+          }}
+          style={[
+            styles.progressTrack,
+            { backgroundColor: t.colors.surfaceSecondary },
+          ]}
+        >
+          <View
+            style={[
+              styles.progressFill,
+              {
+                backgroundColor: progressColor,
+                width: `${progress * 100}%`,
+              },
+            ]}
+          />
+        </View>
+      )}
+
+      <View style={styles.statusRow}>
+        <Ionicons
+          name={progressIcon}
+          size={16}
+          color={progressColor}
+          accessible={false}
+        />
+        <Text style={[styles.statusMessage, { color: progressColor }]}>
+          {progressMessage}
+        </Text>
+      </View>
+
+      <View style={styles.totalsRow}>
+        <View
+          style={[styles.stat, { backgroundColor: t.colors.surfaceSecondary }]}
+        >
+          <Text style={[styles.statValue, { color: t.colors.text }]}>
+            {loggedSetsThisWeek}
+          </Text>
+          <Text style={[styles.statLabel, { color: t.colors.textMuted }]}>
+            Sets this week
+          </Text>
+        </View>
+
+        <View
+          style={[styles.stat, { backgroundColor: t.colors.surfaceSecondary }]}
+        >
+          <Text style={[styles.statValue, { color: t.colors.text }]}>
+            {totalCompletedWorkouts}
+          </Text>
+          <Text style={[styles.statLabel, { color: t.colors.textMuted }]}>
+            Total workouts
+          </Text>
+        </View>
+      </View>
     </SurfaceCard>
   );
 }
 
-const s = StyleSheet.create({
+const styles = StyleSheet.create({
   card: {
-    borderWidth: 1,
-    borderRadius: 16,
     padding: 14,
+    gap: 8,
   },
-
-  headerRow: {
+  greeting: {
+    fontSize: 18,
+    fontWeight: "600",
+  },
+  goalHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 10,
+    gap: 8,
   },
-  header: {
-    flex:1,
-    fontSize: 12,
-    fontWeight: "900",
-    letterSpacing: 0.8,
-    marginRight:12,
+  label: {
+    fontSize: 13,
+    fontWeight: "600",
+    flexShrink: 1,
   },
-  fatigue:{
-    flexDirection:"row",
-    alignItems:"center",
-    justifyContent:"flex-end",
-    flexShrink:0,
+  goalCount: {
+    fontSize: 16,
+    fontWeight: "700",
+    flexShrink: 1,
+    textAlign: "right",
   },
-  headerChipText: {
-    fontSize: 12,
-    fontWeight: "900",
-    letterSpacing: 0.4,
-    marginRight:8,
+  progressTrack: {
+    height: 8,
+    borderRadius: 4,
+    overflow: "hidden",
   },
-
-  dot: { width: 10, height: 10, borderRadius: 99 },
-
-  statsRow: {
+  progressFill: {
+    height: "100%",
+    borderRadius: 4,
+  },
+  statusRow: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 6,
   },
-
-  vRule: { width: 1, height: 44, opacity: 0.9 },
-
-  label: {
-    fontSize: 11,
-    fontWeight: "900",
-    letterSpacing: 0.8,
-    marginBottom: 4,
+  statusMessage: {
+    flex: 1,
+    fontSize: 12,
   },
-
-  bigText: {
-    fontSize: 30,
-    fontWeight: "900",
-    letterSpacing: -0.4,
-    lineHeight: 32,
+  totalsRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 10,
   },
-  midText: {
-    fontSize: 13,
-    fontWeight: "900",
-    lineHeight: 18,
+  stat: {
+    flex: 1,
+    minHeight: 64,
+    padding: 10,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
   },
-
-  hRule: { width:"100%", height: 1, opacity: 0.9, marginVertical: 12 },
-
-  note: {
-    fontSize: 13,
-    fontWeight: "800",
-    lineHeight: 18,
+  statValue: {
+    fontSize: 24,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  statLabel: {
+    fontSize: 12,
+    textAlign: "center",
   },
 });
