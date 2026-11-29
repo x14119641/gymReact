@@ -68,10 +68,20 @@
 - Verified that the white flashes no longer appear.
 - TypeScript passes and ESLint reports no errors and the
   same three known warnings.
+- Configured Jest 30 using the Expo testing preset.
+- Added npm scripts for running tests and watch mode.
+- Defined a feature-based test directory structure.
+- Added the first unit test for exercise progress validation.
+- Verified TypeScript transformation and import alias resolution.
+- Extended ESLint to include the tests directory.
+- Successfully passed the first automated test.
+- TypeScript passes without errors.
+- ESLint reports no errors. An uncached lint run revealed
+  an additional Axios warning, pending further review.
+- Documented the testing commands in the mobile README.
 
 Next:
-- Merge the Expo SDK 58 migration into development.
-- Continue with M3.1, starting with automated testing.
+- Continue M3.1 with workout and date utility tests.
 
 ## 2026-11-28
 

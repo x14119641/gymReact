@@ -68,3 +68,22 @@ adb start-server
 # Reset Expo Go (deletes local app data)
 adb shell pm clear host.exp.exponent
 ```
+
+## Testing
+
+Unit tests use Jest with the Expo preset.
+
+Tests are located in `tests/` and organized by feature.
+Test files follow the `*.test.ts` naming convention.
+
+```bash
+npm test
+npm run test:watch
+```
+
+### Code quality
+
+```bash
+npx tsc --noEmit
+npm run lint
+```
