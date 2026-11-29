@@ -271,3 +271,128 @@ describe("workout completion", () => {
     },
   );
 });
+
+describe("workout deletion", () => {
+  test("deletes the active workout while preserving stored workouts", () => {
+    const store = useWorkoutSessionStore.getState();
+
+    store.startWorkout();
+    store.updateNotes("Keep this stored workout");
+
+    const activeId = store.startWorkout()!;
+    const storedBefore = useWorkoutSessionStore.getState().sessions;
+
+    store.deleteWorkout(activeId);
+
+    const state = useWorkoutSessionStore.getState();
+
+    expect(state.activeSession).toBeNull();
+    expect(state.sessions).toEqual(storedBefore);
+  });
+
+  test.each([
+    { name: "unfinished", completed: false },
+    { name: "completed", completed: true },
+  ])(
+    "deletes a stored $name workout without affecting other sessions",
+    ({ completed }) => {
+      const store = useWorkoutSessionStore.getState();
+
+      const targetId = store.startWorkout()!;
+
+      if (completed) {
+        store.addExercise("bench-press");
+        store.completeWorkout(4);
+      }
+
+      const otherStoredId = store.startWorkout()!;
+      store.updateNotes("Keep this stored workout");
+
+      store.startWorkout();
+      store.updateNotes("Keep this active workout");
+
+      const before = useWorkoutSessionStore.getState();
+      const expectedStored = before.sessions.filter(
+        (session) => session.id === otherStoredId,
+      );
+
+      expect(before.sessions).toHaveLength(2);
+      expect(expectedStored).toHaveLength(1);
+
+      store.deleteWorkout(targetId);
+
+      const state = useWorkoutSessionStore.getState();
+
+      expect(state.activeSession).toEqual(before.activeSession);
+      expect(state.sessions).toEqual(expectedStored);
+    },
+  );
+
+  test("ignores an unknown session ID without changing workout data", () => {
+    const store = useWorkoutSessionStore.getState();
+
+    store.startWorkout();
+    store.startWorkout();
+
+    const before = useWorkoutSessionStore.getState();
+
+    store.deleteWorkout("unknown-session");
+
+    expect(useWorkoutSessionStore.getState()).toEqual(before);
+  });
+
+  test("deleting the same session again does not affect remaining workouts", () => {
+    const store = useWorkoutSessionStore.getState();
+
+    const targetId = store.startWorkout()!;
+    store.startWorkout();
+    store.startWorkout();
+
+    store.deleteWorkout(targetId);
+
+    const afterFirstDeletion = useWorkoutSessionStore.getState();
+
+    store.deleteWorkout(targetId);
+
+    expect(useWorkoutSessionStore.getState()).toEqual(afterFirstDeletion);
+  });
+});
+
+describe("workout reset", () => {
+  test("clears active, stored unfinished and completed workouts", () => {
+    const store = useWorkoutSessionStore.getState();
+
+    store.startWorkout();
+    store.addExercise("bench-press");
+    store.completeWorkout(4);
+
+    store.startWorkout();
+    store.updateNotes("Unfinished stored workout");
+
+    store.startWorkout();
+    store.updateNotes("Active workout");
+
+    const before = useWorkoutSessionStore.getState();
+
+    expect(before.activeSession).not.toBeNull();
+    expect(before.sessions).toHaveLength(2);
+
+    store.resetWorkout();
+
+    const state = useWorkoutSessionStore.getState();
+
+    expect(state.activeSession).toBeNull();
+    expect(state.sessions).toEqual([]);
+  });
+
+  test("resetting an empty store keeps it empty", () => {
+    const store = useWorkoutSessionStore.getState();
+
+    store.resetWorkout();
+
+    const state = useWorkoutSessionStore.getState();
+
+    expect(state.activeSession).toBeNull();
+    expect(state.sessions).toEqual([]);
+  });
+});
