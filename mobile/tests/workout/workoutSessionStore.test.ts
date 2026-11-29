@@ -169,3 +169,105 @@ describe("workout switching", () => {
     expect(useWorkoutSessionStore.getState()).toEqual(before);
   });
 });
+
+describe("workout completion", () => {
+  test("does nothing when there is no active workout", () => {
+    const before = useWorkoutSessionStore.getState();
+
+    before.completeWorkout(4);
+
+    expect(useWorkoutSessionStore.getState()).toEqual(before);
+  });
+
+  test("does not complete a workout without exercises", () => {
+    const store = useWorkoutSessionStore.getState();
+
+    store.startWorkout();
+
+    const before = useWorkoutSessionStore.getState();
+
+    store.completeWorkout(4);
+
+    expect(useWorkoutSessionStore.getState()).toEqual(before);
+  });
+
+  test.each([null, 4] as const)(
+    "completes a workout with effort %p and preserves other sessions",
+    (effort) => {
+      const store = useWorkoutSessionStore.getState();
+
+      store.startWorkout();
+      store.updateNotes("Previous workout");
+
+      const previousSession = useWorkoutSessionStore.getState().activeSession;
+
+      store.startWorkout();
+      store.addExercise("bench-press");
+
+      const sessionBeforeCompletion =
+        useWorkoutSessionStore.getState().activeSession;
+
+      store.completeWorkout(effort);
+
+      const state = useWorkoutSessionStore.getState();
+
+      expect(state.activeSession).toBeNull();
+      expect(state.sessions).toEqual([
+        previousSession,
+        {
+          ...sessionBeforeCompletion,
+          completedAt: new Date().toISOString(),
+          effort,
+        },
+      ]);
+    },
+  );
+
+  test("allows reopening and editing a completed workout without changing its metadata", () => {
+    const store = useWorkoutSessionStore.getState();
+
+    const sessionId = store.startWorkout()!;
+    store.addExercise("bench-press");
+    store.completeWorkout(4);
+
+    const completedSession = useWorkoutSessionStore.getState().sessions[0];
+
+    jest.setSystemTime(new Date(2026, 10, 30, 12));
+
+    expect(store.openWorkout(sessionId)).toBe(true);
+
+    store.updateName("Updated workout");
+    store.updateNotes("Added after completion");
+
+    const state = useWorkoutSessionStore.getState();
+
+    expect(state.activeSession).toEqual({
+      ...completedSession,
+      name: "Updated workout",
+      notes: "Added after completion",
+    });
+    expect(state.sessions).toEqual([]);
+  });
+
+  test.each([null, 4] as const)(
+    "preserves original effort %p and timestamp when completion is attempted again",
+    (originalEffort) => {
+      const store = useWorkoutSessionStore.getState();
+
+      const sessionId = store.startWorkout()!;
+      store.addExercise("bench-press");
+      store.completeWorkout(originalEffort);
+
+      jest.setSystemTime(new Date(2026, 10, 30, 12));
+
+      expect(store.openWorkout(sessionId)).toBe(true);
+
+      const before = useWorkoutSessionStore.getState();
+
+      store.completeWorkout(7);
+
+      expect(useWorkoutSessionStore.getState()).toEqual(before);
+      expect(useWorkoutSessionStore.getState().sessions).toEqual([]);
+    },
+  );
+});
