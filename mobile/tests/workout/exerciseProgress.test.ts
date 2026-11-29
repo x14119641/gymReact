@@ -1,7 +1,9 @@
 import { describe, expect, test } from "@jest/globals";
-
-import { isSetLogged } from "@/src/features/workout/utils/exerciseProgress";
-import type { WorkoutSet } from "@/src/types/workout";
+import {
+  getExerciseProgress,
+  isSetLogged,
+} from "@/src/features/workout/utils/exerciseProgress";
+import type { WorkoutExercise, WorkoutSet } from "@/src/types/workout";
 
 function createSet(patch: Partial<WorkoutSet> = {}): WorkoutSet {
   return {
@@ -85,6 +87,181 @@ describe("isSetLogged", () => {
       const set = createSet({ reps: 8 });
 
       expect(isSetLogged(set, "duration")).toBe(false);
+    });
+  });
+});
+
+function createExercise(
+  sets: WorkoutSet[],
+  targetSets: number | null = 3,
+): WorkoutExercise {
+  return {
+    id: "workout-exercise-1",
+    exerciseId: "bench-press",
+    config: {
+      targetSets,
+      targetRepsMin: 8,
+      targetRepsMax: 12,
+      restSeconds: 90,
+    },
+    sets,
+  };
+}
+
+describe("getExerciseProgress", () => {
+  test.each([
+    { name: "no sets", sets: [] },
+    { name: "empty sets", sets: [createSet(), createSet()] },
+  ])("reports not started with $name", ({ sets }) => {
+    const exercise = createExercise(sets);
+
+    expect(getExerciseProgress(exercise, "reps")).toEqual({
+      status: "not_started",
+      loggedSetCount: 0,
+      targetSetCount: 3,
+    });
+  });
+
+  test("reports partial weight input as in progress without counting a set", () => {
+    const exercise = createExercise([createSet({ weightKg: 20 })]);
+
+    expect(getExerciseProgress(exercise, "reps")).toEqual({
+      status: "in_progress",
+      loggedSetCount: 0,
+      targetSetCount: 3,
+    });
+  });
+
+  test("reports in progress when valid sets remain below the target", () => {
+    const exercise = createExercise([
+      createSet({ reps: 8 }),
+      createSet(),
+      createSet(),
+    ]);
+
+    expect(getExerciseProgress(exercise, "reps")).toEqual({
+      status: "in_progress",
+      loggedSetCount: 1,
+      targetSetCount: 3,
+    });
+  });
+
+  test("reports completed when valid sets reach the target", () => {
+    const exercise = createExercise([
+      createSet({ reps: 8 }),
+      createSet({ reps: 10 }),
+      createSet({ reps: 12 }),
+    ]);
+
+    expect(getExerciseProgress(exercise, "reps")).toEqual({
+      status: "completed",
+      loggedSetCount: 3,
+      targetSetCount: 3,
+    });
+  });
+
+  test("counts valid sets anywhere without letting extra empty sets undo completion", () => {
+    const exercise = createExercise([
+      createSet(),
+      createSet({ reps: 8 }),
+      createSet({ reps: 10 }),
+      createSet(),
+      createSet({ reps: 12 }),
+      createSet(),
+    ]);
+
+    expect(getExerciseProgress(exercise, "reps")).toEqual({
+      status: "completed",
+      loggedSetCount: 3,
+      targetSetCount: 3,
+    });
+  });
+
+  test("counts all valid sets when the target is exceeded", () => {
+    const exercise = createExercise(
+      [
+        createSet({ reps: 8 }),
+        createSet({ reps: 10 }),
+        createSet({ reps: 12 }),
+      ],
+      2,
+    );
+
+    expect(getExerciseProgress(exercise, "reps")).toEqual({
+      status: "completed",
+      loggedSetCount: 3,
+      targetSetCount: 2,
+    });
+  });
+
+  test("does not require repetitions to reach the target repetition range", () => {
+    const exercise = createExercise([createSet({ reps: 1 })], 1);
+
+    expect(getExerciseProgress(exercise, "reps")).toEqual({
+      status: "completed",
+      loggedSetCount: 1,
+      targetSetCount: 1,
+    });
+  });
+
+  test.each([null, 0, -1, 1.5, NaN, Infinity, -Infinity])(
+    "treats target %p as unspecified and does not report completion",
+    (targetSets) => {
+      const exercise = createExercise([createSet({ reps: 8 })], targetSets);
+
+      expect(getExerciseProgress(exercise, "reps")).toEqual({
+        status: "in_progress",
+        loggedSetCount: 1,
+        targetSetCount: null,
+      });
+    },
+  );
+
+  test("keeps an empty exercise with no target as not started", () => {
+    const exercise = createExercise([], null);
+
+    expect(getExerciseProgress(exercise, "reps")).toEqual({
+      status: "not_started",
+      loggedSetCount: 0,
+      targetSetCount: null,
+    });
+  });
+
+  test("excludes invalid sets from the count and completion decision", () => {
+    const exercise = createExercise(
+      [
+        createSet({ reps: 8 }),
+        createSet({ reps: 0 }),
+        createSet({ reps: 8, weightKg: -1 }),
+      ],
+      2,
+    );
+
+    expect(getExerciseProgress(exercise, "reps")).toEqual({
+      status: "in_progress",
+      loggedSetCount: 1,
+      targetSetCount: 2,
+    });
+  });
+
+  test("calculates completion using duration for duration-based exercises", () => {
+    const exercise = createExercise(
+      [
+        createSet({ durationSeconds: 30 }),
+        createSet({ reps: 8 }),
+        createSet({ durationSeconds: 45 }),
+      ],
+      2,
+    );
+
+    exercise.exerciseId = "plank";
+    exercise.config.targetRepsMin = null;
+    exercise.config.targetRepsMax = null;
+
+    expect(getExerciseProgress(exercise, "duration")).toEqual({
+      status: "completed",
+      loggedSetCount: 2,
+      targetSetCount: 2,
     });
   });
 });
