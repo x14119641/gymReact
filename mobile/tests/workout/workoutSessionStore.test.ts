@@ -652,3 +652,139 @@ describe("workout set editing and independence", () => {
     });
   });
 });
+
+describe("ensuring workout sets", () => {
+  beforeEach(() => {
+    const store = useWorkoutSessionStore.getState();
+
+    store.startWorkout();
+    store.addExercise("bench-press");
+  });
+
+  test("adds missing sets while preserving existing logged data", () => {
+    const store = useWorkoutSessionStore.getState();
+    const exercise = store.activeSession!.exercises[0];
+    const targetSets = exercise.sets.length + 2;
+
+    store.updateSet(exercise.id, exercise.sets[0].id, {
+      reps: 8,
+      weightKg: 20,
+    });
+    store.updateExerciseConfig(exercise.id, { targetSets });
+
+    const before =
+      useWorkoutSessionStore.getState().activeSession!.exercises[0];
+    const originalSetCount = before.sets.length;
+
+    store.ensureExerciseSets(exercise.id);
+
+    const after = useWorkoutSessionStore.getState().activeSession!.exercises[0];
+
+    expect(after.sets).toHaveLength(targetSets);
+    expect(after.sets.slice(0, originalSetCount)).toEqual(before.sets);
+    expect(after.config).toEqual(before.config);
+
+    const addedSets = after.sets.slice(originalSetCount);
+
+    expect(addedSets).toHaveLength(2);
+
+    for (const set of addedSets) {
+      expect(set).toEqual({
+        id: expect.any(String),
+        reps: null,
+        weightKg: null,
+        durationSeconds: null,
+      });
+    }
+
+    expect(new Set(after.sets.map((set) => set.id)).size).toBe(
+      after.sets.length,
+    );
+    expect(before.sets).toHaveLength(originalSetCount);
+  });
+
+  test("does not add more sets when called again after reaching the target", () => {
+    const store = useWorkoutSessionStore.getState();
+    const exercise = store.activeSession!.exercises[0];
+
+    store.updateExerciseConfig(exercise.id, {
+      targetSets: exercise.sets.length + 2,
+    });
+    store.ensureExerciseSets(exercise.id);
+
+    const afterFirstCall = useWorkoutSessionStore.getState();
+
+    store.ensureExerciseSets(exercise.id);
+
+    expect(useWorkoutSessionStore.getState()).toEqual(afterFirstCall);
+  });
+
+  test("preserves extra sets and their data when the target is reduced", () => {
+    const store = useWorkoutSessionStore.getState();
+    const exercise = store.activeSession!.exercises[0];
+    const lastSet = exercise.sets[exercise.sets.length - 1];
+
+    store.updateSet(exercise.id, lastSet.id, {
+      reps: 10,
+      weightKg: 25,
+    });
+    store.updateExerciseConfig(exercise.id, { targetSets: 1 });
+
+    const before = useWorkoutSessionStore.getState();
+
+    store.ensureExerciseSets(exercise.id);
+
+    expect(useWorkoutSessionStore.getState()).toEqual(before);
+  });
+
+  test("preserves existing sets when the target is unspecified", () => {
+    const store = useWorkoutSessionStore.getState();
+    const exercise = store.activeSession!.exercises[0];
+
+    store.updateExerciseConfig(exercise.id, { targetSets: null });
+
+    const before = useWorkoutSessionStore.getState();
+
+    store.ensureExerciseSets(exercise.id);
+
+    expect(useWorkoutSessionStore.getState()).toEqual(before);
+  });
+});
+
+describe("duration set editing", () => {
+  test("records duration and preserves it when weight is updated", () => {
+    const store = useWorkoutSessionStore.getState();
+
+    store.startWorkout();
+    store.addExercise("plank");
+
+    const exercise =
+      useWorkoutSessionStore.getState().activeSession!.exercises[0];
+    const setId = exercise.sets[0].id;
+
+    store.updateSet(exercise.id, setId, { durationSeconds: 30 });
+
+    const before =
+      useWorkoutSessionStore.getState().activeSession!.exercises[0].sets[0];
+
+    expect(before).toEqual({
+      id: setId,
+      reps: null,
+      weightKg: null,
+      durationSeconds: 30,
+    });
+
+    store.updateSet(exercise.id, setId, { weightKg: 5 });
+
+    const after =
+      useWorkoutSessionStore.getState().activeSession!.exercises[0].sets[0];
+
+    expect(after).toEqual({
+      id: setId,
+      reps: null,
+      weightKg: 5,
+      durationSeconds: 30,
+    });
+    expect(before.weightKg).toBeNull();
+  });
+});
