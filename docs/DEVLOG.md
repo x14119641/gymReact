@@ -1,5 +1,25 @@
 # Dev Log
 
+## 2026-11-29
+
+- Started M3.1 by reviewing and testing the current application.
+- Decided to upgrade Expo from SDK 54 to SDK 58 before implementing
+  automated tests and local persistence.
+- Created a separate Git branch for the SDK migration.
+- Successfully upgraded to SDK 55 and updated the related dependencies
+  and Expo configuration.
+- Passed Expo Doctor and TypeScript checks. The existing ESLint warning
+  in the root layout remains.
+- Fixed an emulator storage issue and increased its storage to 16 GB
+  and RAM to 4 GB.
+- Manually tested the application after the upgrade. Everything seems
+  to work as expected.
+- Noticed a white strip during some navigation transitions, particularly
+  when closing the monthly calendar or the exercise screen.
+  We will investigate this after reaching SDK 58.
+
+Next: upgrade to SDK 56 and repeat the verification process.
+
 ## 2026-11-28
 
 - Continued working on the Home screen and workout session management.
