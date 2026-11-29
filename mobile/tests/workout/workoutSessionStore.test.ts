@@ -788,3 +788,147 @@ describe("duration set editing", () => {
     expect(before.weightKg).toBeNull();
   });
 });
+
+describe("exercise removal", () => {
+  test("removes only the selected occurrence of an exercise", () => {
+    const store = useWorkoutSessionStore.getState();
+
+    store.startWorkout();
+    store.addExercise("bench-press");
+    store.addExercise("bench-press");
+
+    const before = useWorkoutSessionStore.getState().activeSession!;
+    const [first, second] = before.exercises;
+
+    store.removeExercise(first.id);
+
+    const after = useWorkoutSessionStore.getState().activeSession!;
+
+    expect(after.exercises).toEqual([second]);
+    expect(after.id).toBe(before.id);
+    expect(before.exercises).toHaveLength(2);
+  });
+});
+
+describe("unknown exercise IDs", () => {
+  test.each([
+    {
+      name: "removeExercise",
+      run: () => useWorkoutSessionStore.getState().removeExercise("unknown"),
+    },
+    {
+      name: "updateExerciseConfig",
+      run: () =>
+        useWorkoutSessionStore
+          .getState()
+          .updateExerciseConfig("unknown", { restSeconds: 120 }),
+    },
+    {
+      name: "addSet",
+      run: () => useWorkoutSessionStore.getState().addSet("unknown"),
+    },
+    {
+      name: "ensureExerciseSets",
+      run: () =>
+        useWorkoutSessionStore.getState().ensureExerciseSets("unknown"),
+    },
+    {
+      name: "updateSet",
+      run: () =>
+        useWorkoutSessionStore
+          .getState()
+          .updateSet("unknown", "unknown-set", { reps: 10 }),
+    },
+  ])("$name preserves workout data", ({ run }) => {
+    const store = useWorkoutSessionStore.getState();
+
+    store.startWorkout();
+    store.addExercise("bench-press");
+
+    const before = useWorkoutSessionStore.getState();
+
+    run();
+
+    expect(useWorkoutSessionStore.getState()).toEqual(before);
+  });
+});
+
+describe("invalid set targets", () => {
+  test.each(["unknown", "another exercise"] as const)(
+    "does not update a set belonging to %s",
+    (target) => {
+      const store = useWorkoutSessionStore.getState();
+
+      store.startWorkout();
+      store.addExercise("bench-press");
+      store.addExercise("bench-press");
+
+      const before = useWorkoutSessionStore.getState();
+      const [first, second] = before.activeSession!.exercises;
+      const setId = target === "unknown" ? "unknown-set" : second.sets[0].id;
+
+      store.updateSet(first.id, setId, { reps: 10 });
+
+      expect(useWorkoutSessionStore.getState()).toEqual(before);
+    },
+  );
+});
+
+describe("editing without an active workout", () => {
+  test.each([
+    {
+      name: "updateName",
+      run: () => useWorkoutSessionStore.getState().updateName("Changed"),
+    },
+    {
+      name: "updateNotes",
+      run: () => useWorkoutSessionStore.getState().updateNotes("Changed"),
+    },
+    {
+      name: "addExercise",
+      run: () => useWorkoutSessionStore.getState().addExercise("bench-press"),
+    },
+    {
+      name: "removeExercise",
+      run: () => useWorkoutSessionStore.getState().removeExercise("unknown"),
+    },
+    {
+      name: "updateExerciseConfig",
+      run: () =>
+        useWorkoutSessionStore
+          .getState()
+          .updateExerciseConfig("unknown", { restSeconds: 120 }),
+    },
+    {
+      name: "addSet",
+      run: () => useWorkoutSessionStore.getState().addSet("unknown"),
+    },
+    {
+      name: "ensureExerciseSets",
+      run: () =>
+        useWorkoutSessionStore.getState().ensureExerciseSets("unknown"),
+    },
+    {
+      name: "updateSet",
+      run: () =>
+        useWorkoutSessionStore
+          .getState()
+          .updateSet("unknown", "unknown-set", { reps: 10 }),
+    },
+  ])("$name preserves stored workouts", ({ run }) => {
+    const store = useWorkoutSessionStore.getState();
+
+    store.startWorkout();
+    store.addExercise("bench-press");
+    store.completeWorkout(4);
+
+    const before = useWorkoutSessionStore.getState();
+
+    expect(before.activeSession).toBeNull();
+    expect(before.sessions).toHaveLength(1);
+
+    run();
+
+    expect(useWorkoutSessionStore.getState()).toEqual(before);
+  });
+});
