@@ -1,5 +1,78 @@
 # Dev Log
 
+## 2026-11-29
+
+- Started M3.1 by reviewing and testing the current application.
+- Decided to upgrade Expo from SDK 54 to SDK 58 before implementing
+  automated tests and local persistence.
+- Created a separate Git branch for the SDK migration.
+- Successfully upgraded to SDK 55 and updated the related dependencies
+  and Expo configuration.
+- Passed Expo Doctor and TypeScript checks. The existing ESLint warning
+  in the root layout remains.
+- Fixed an emulator storage issue and increased its storage to 16 GB
+  and RAM to 4 GB.
+- Manually tested the application after the upgrade. Everything seems
+  to work as expected.
+- Noticed a white strip during some navigation transitions, particularly
+  when closing the monthly calendar or the exercise screen.
+  We will investigate this after reaching SDK 58.
+- Upgraded to SDK 57 and updated the related dependencies.
+- Continued experiencing stability and connectivity issues
+  with the Android emulator.
+- Recreated the virtual device using Android 15, but the
+  problems persisted.
+- Identified crashes in Android system applications and
+  connectivity services.
+- Updated Android Emulator from 36.2.12 to 37.3.10 and
+  Android SDK Platform-Tools from 36.0.0 to 37.0.3.
+- The emulator now runs much more smoothly, and GymReact
+  is working again without additional application changes.
+- Passed dependency compatibility, TypeScript and all
+  21 Expo Doctor checks.
+- ESLint reports no errors and the same three known warnings.
+- Manually tested the application on SDK 57.
+  Everything seems to work as expected.
+- The two previously identified navigation glitches remain.
+- Upgraded to Expo SDK 58, React Native 0.88.1 and React 19.3.
+- Updated Jest to version 30 and aligned the testing dependencies.
+- Made minor compatibility changes to the authentication layout,
+  tab navigation and exercise screen.
+- Replaced the deprecated initialRouteName setting with anchor.
+- Updated Axios from 1.13.1 to 1.21.1 to address security vulnerabilities.
+- Passed dependency compatibility, TypeScript and all
+  20 Expo Doctor checks.
+- ESLint reports no errors and the same three known warnings.
+- Manually tested the application on SDK 58.
+  Everything tested seems to work as expected.
+- Confirmed that workout sessions are lost after logout.
+  This is expected until local persistence is implemented in M4.
+- Reviewed the remaining dependency vulnerabilities and
+  evaluated the proposed npm audit fixes.
+- Applied npm audit fixes without forcing breaking dependency changes.
+- Reduced the total audit findings from 44 on SDK 54 to 22 on SDK 58.
+- Resolved all high and critical severity findings.
+- Only three moderate findings remain when excluding dev dependencies.
+- Left the remaining glob and minimatch vulnerabilities pending
+  compatible upstream updates.
+- Passed dependency compatibility, TypeScript and all
+  20 Expo Doctor checks after the security updates.
+- ESLint reports no errors and the same three known warnings.
+- Manually tested the application again after the security updates.
+- Investigated two navigation transition glitches in dark mode.
+- Connected Expo Router's navigation theme to the custom app theme.
+- Resolved the white strip when closing the exercise details screen.
+- Identified an exposed root stack background during calendar
+  dismissal using a temporary colour-marker test.
+- Applied a dynamic theme background behind the root navigator.
+- Verified that the white flashes no longer appear.
+- TypeScript passes and ESLint reports no errors and the
+  same three known warnings.
+
+Next:
+- Merge the Expo SDK 58 migration into development.
+- Continue with M3.1, starting with automated testing.
+
 ## 2026-11-28
 
 - Continued working on the Home screen and workout session management.

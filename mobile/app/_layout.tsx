@@ -1,5 +1,5 @@
 import { Stack, useRouter, useSegments } from "expo-router";
-import { ThemeProvider } from "@/src/theme/ThemeProvider";
+import { ThemeProvider, useTheme } from "@/src/theme/ThemeProvider";
 import { useAuth } from "@/src/store/auth";
 import { userProfileRecord } from "@/src/store/profile";
 import { setAuthRuntime } from "@/src/services/authRuntime";
@@ -11,7 +11,7 @@ const DEFAULT_BASE_URL =
   Platform.OS === "android" ? "http://10.0.2.2:8000" : "http://127.0.0.1:8000";
 
 export const unstable_settings = {
-  initialRouteName: "index",
+  anchor: "index",
 };
 
 // runtime bridge for axios interceptor (ok to keep here)
@@ -38,6 +38,24 @@ function LoadingScreen() {
         <Text>Loading</Text>
       </View>
     </ThemeProvider>
+  );
+}
+
+function RootNavigator() {
+  const t = useTheme();
+
+  return (
+    <View style={{ flex: 1, backgroundColor: t.colors.background }}>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="(auth)" />
+        <Stack.Screen name="(onboarding)" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen
+          name="(modals)/calendar"
+          options={{ presentation: "modal", headerShown: false }}
+        />
+      </Stack>
+    </View>
   );
 }
 
@@ -146,15 +164,7 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider>
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="(auth)" />
-        <Stack.Screen name="(onboarding)" />
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen
-          name="(modals)/calendar"
-          options={{ presentation: "modal", headerShown: false }}
-        />
-      </Stack>
+      <RootNavigator />
     </ThemeProvider>
   );
 }
