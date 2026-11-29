@@ -79,9 +79,18 @@
 - ESLint reports no errors. An uncached lint run revealed
   an additional Axios warning, pending further review.
 - Documented the testing commands in the mobile README.
+- Set up Jest and organized frontend tests by feature.
+- Added unit tests for exercise progress, date handling,
+  the exercise catalog and workout session management.
+- Added tests for workout summaries, statistics and calendar activity.
+- Verified date handling across three timezones, including DST boundaries.
+- All 213 tests across 8 suites pass.
+- TypeScript passes and no new lint warnings were introduced.
 
 Next:
-- Continue M3.1 with workout and date utility tests.
+- Set up GitHub Actions for frontend CI.
+- Add authentication tests and improve account lifecycle management.
+- Prepare for local workout persistence.
 
 ## 2026-11-28
 

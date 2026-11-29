@@ -26,17 +26,20 @@ Development should be incremental, preserving existing functionality and avoidin
 - Reusable workout cards with session statistics and exercise completion progress.
 - Home dashboard with real workout statistics and weekly training goals.
 - Profile-loading error handling and current-date refresh.
+- Upgraded the mobile application to Expo SDK 58.
+- Automated tests for core workout logic and date handling.
 
 ### Current limitations
 
 - Workout sessions are still stored in memory and disappear when the application restarts.
-- Automated frontend tests have not been implemented.
-- Frontend architecture and naming conventions need a general review.
-- Authentication bootstrap has one remaining ESLint warning that requires further investigation.
+- Frontend CI and authentication regression tests remain pending.
+- Architectural improvements identified during the frontend review remain pending.
+- Authentication initialization and account lifecycle need further improvements.
 - Workout duration and duration-based exercise logging are not fully implemented.
 - Workout Overview, exercise history and saved routines remain pending.
 - Workout data is not yet connected to the backend.
 - Some final Android verification cases remain pending.
+  
 
 ---
 
@@ -108,8 +111,8 @@ Development should be incremental, preserving existing functionality and avoidin
 - [x] Correct workout date handling during M3.
 - [x] Prevent repeated completion from overwriting completion metadata.
 - [x] Run ESLint and resolve straightforward warnings.
-- [ ] Confirm final TypeScript check.
-- [ ] Verify exact completion timestamp and effort preservation.
+- [x] Confirm final TypeScript check.
+- [x] Verify exact completion timestamp and effort preservation.
 
 The remaining root layout ESLint warning will be addressed during the authentication review.
 
@@ -192,9 +195,9 @@ Workout duration will be addressed once its behaviour has been defined.
 - [x] Review and clean up unused code.
 - [x] Manually verify workout deletion.
 - [x] Run ESLint: zero errors and one deferred warning.
-- [ ] Confirm final TypeScript check.
+- [x] Confirm final TypeScript check.
 - [ ] Complete remaining Android verification cases.
-- [ ] Verify exact completion timestamp and effort preservation.
+- [x] Verify exact completion timestamp and effort preservation.
 - [ ] Verify actual midnight rollover.
 
 ### Deferred issues
@@ -211,47 +214,54 @@ Workout duration will be addressed once its behaviour has been defined.
 
 **Goal:** Review the existing frontend architecture and establish a reliable testing foundation before introducing local persistence.
 
-**Status:** Next milestone.
+**Status:** In progress — core workout and date tests completed.
 
 ### Architecture review
 
-- [ ] Review the current frontend directory structure.
-- [ ] Review Expo Router organization and screen responsibilities.
-- [ ] Review the separation between shared and feature-specific components.
-- [ ] Review naming conventions across components, screens, stores, types and utilities.
-- [ ] Review component responsibilities and duplicated logic.
-- [ ] Review Zustand store organization and data integrity.
-- [ ] Identify potential issues before introducing local persistence.
+- [x] Review the current frontend directory structure.
+- [x] Review Expo Router organization and screen responsibilities.
+- [x] Review the separation between shared and feature-specific components.
+- [x] Review naming conventions across components, screens, stores, types and utilities.
+- [x] Review component responsibilities and duplicated logic.
+- [x] Review Zustand store organization and data integrity.
+- [x] Identify potential issues before introducing local persistence.
 - [ ] Define consistent architectural conventions for future development.
 
 ### Authentication review
 
-- [ ] Review authentication initialization and token restoration.
-- [ ] Review access and refresh token handling.
-- [ ] Review the remaining root layout effect dependency warning.
-- [ ] Review profile-loading and startup error handling.
-- [ ] Review login and logout behaviour in preparation for account-scoped persistence.
+- [x] Review authentication initialization and token restoration.
+- [x] Review access and refresh token handling.
+- [x] Review the remaining root layout effect dependency warning.
+- [x] Review profile-loading and startup error handling.
+- [x] Review login and logout behaviour in preparation for account-scoped persistence.
 
 ### Automated testing
 
-- [ ] Choose a testing setup compatible with the current Expo version.
-- [ ] Configure the frontend testing environment.
-- [ ] Define test organization and naming conventions.
-- [ ] Add tests for workout session creation and switching.
-- [ ] Add tests for workout editing, completion and deletion.
-- [ ] Add tests for completion metadata preservation.
-- [ ] Add tests for exercise progress and logged set validation.
-- [ ] Add tests for workout dates and calendar boundaries.
-- [ ] Add tests for workout summaries and weekly statistics.
-- [ ] Document how to run the frontend tests.
+- [x] Upgrade Expo and review testing compatibility.
+- [x] Configure the frontend testing environment.
+- [x] Define test organization and naming conventions.
+- [x] Add tests for workout session creation and switching.
+- [x] Add tests for workout editing, completion and deletion.
+- [x] Add tests for completion metadata preservation.
+- [x] Add tests for exercise progress and logged set validation.
+- [x] Add tests for exercise catalog integrity.
+- [x] Add tests for workout dates and calendar boundaries.
+- [x] Add tests for workout summaries, statistics and calendar activity.
+- [x] Document how to run the frontend tests.
+- [ ] Configure frontend CI with GitHub Actions.
+- [ ] Add authentication and API regression tests.
 
 ### Targeted improvements
 
-- [ ] Review the findings from the architectural audit.
-- [ ] Prioritize changes that improve maintainability or prevent functional issues.
+### Targeted improvements
+
+- [x] Review the findings from the architectural audit.
+- [x] Prioritize changes that improve maintainability or prevent functional issues.
 - [ ] Reorganize files and components where justified.
 - [ ] Improve inconsistent naming where necessary.
 - [ ] Resolve authentication issues required before persistence.
+- [ ] Define exercise catalog compatibility with historical workouts.
+- [ ] Define data validation and account isolation requirements for persistence.
 - [ ] Run automated tests after structural changes.
 - [ ] Run TypeScript and ESLint checks.
 - [ ] Verify that existing functionality remains unchanged.
@@ -500,20 +510,18 @@ A Routine is a reusable workout definition. A Workout Session is a record of an 
 
 **M3.1 — Frontend Review and Testing**
 
-The main Home and workout session functionality is now implemented.
+The core workout functionality and automated tests are now in place.
 
-Before introducing local persistence, review the frontend architecture, authentication flow, naming conventions and directory structure.
-
-Introduce automated tests for the workout store and core utility functions, then implement any justified architectural improvements.
-
-The objective is to improve maintainability and reliability without unnecessarily delaying local persistence.
+The next priority is setting up frontend CI and improving authentication
+reliability before introducing local persistence.
 
 ### Development order
 
-1. Finish the remaining M3 verification checks.
-2. Review the frontend architecture.
-3. Establish the automated testing foundation.
-4. Implement targeted architectural improvements.
-5. M4 — Local Persistence.
-6. M4.1 — Training Activity and Consistency.
-7. M5 — Workout Overview.
+1. Configure frontend CI with GitHub Actions.
+2. Add authentication regression tests.
+3. Resolve authentication and account lifecycle issues.
+4. Complete targeted architectural improvements.
+5. Review persistence requirements and remaining verification checks.
+6. M4 — Local Persistence.
+7. M4.1 — Training Activity and Consistency.
+8. M5 — Workout Overview.
