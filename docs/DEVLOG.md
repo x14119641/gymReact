@@ -49,12 +49,22 @@
   This is expected until local persistence is implemented in M4.
 - Reviewed the remaining dependency vulnerabilities and
   evaluated the proposed npm audit fixes.
+- Applied npm audit fixes without forcing breaking dependency changes.
+- Reduced the total audit findings from 44 on SDK 54 to 22 on SDK 58.
+- Resolved all high and critical severity findings.
+- Only three moderate findings remain when excluding dev dependencies.
+- Left the remaining glob and minimatch vulnerabilities pending
+  compatible upstream updates.
+- Passed dependency compatibility, TypeScript and all
+  20 Expo Doctor checks after the security updates.
+- ESLint reports no errors and the same three known warnings.
+- Manually tested the application again after the security updates.
+  Everything tested seems to work as expected.
 
 Next:
-- Commit the SDK 58 migration.
-- Address the remaining dependency vulnerabilities where possible.
 - Investigate the two existing navigation glitches.
-- Complete the final verification and merge into development.
+- Merge the SDK 58 migration into development.
+- Continue with M3.1.
 
 ## 2026-11-28
 
