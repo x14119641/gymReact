@@ -246,3 +246,141 @@ describe("workout statistics date boundaries", () => {
     });
   });
 });
+
+describe("workout statistics session identity", () => {
+  test("includes a completed workout currently open as the active session", () => {
+    const activeSession = createSession("session-1", {
+      completedAt: "2026-11-24T13:00:00Z",
+    });
+    const referenceDate = new Date(2026, 10, 25, 12);
+
+    expect(
+      getWorkoutStatistics(activeSession, [], catalog, referenceDate),
+    ).toEqual({
+      weekStartISO: "2026-11-23",
+      weekEndISO: "2026-11-29",
+      trainingDaysThisWeek: 1,
+      completedWorkoutsThisWeek: 1,
+      loggedSetsThisWeek: 1,
+      totalCompletedWorkouts: 1,
+    });
+  });
+
+  test("counts repeated stored session IDs only once", () => {
+    const session = createSession("session-1", {
+      completedAt: "2026-11-24T13:00:00Z",
+    });
+    const referenceDate = new Date(2026, 10, 25, 12);
+
+    expect(
+      getWorkoutStatistics(
+        null,
+        [session, { ...session }],
+        catalog,
+        referenceDate,
+      ),
+    ).toEqual({
+      weekStartISO: "2026-11-23",
+      weekEndISO: "2026-11-29",
+      trainingDaysThisWeek: 1,
+      completedWorkoutsThisWeek: 1,
+      loggedSetsThisWeek: 1,
+      totalCompletedWorkouts: 1,
+    });
+  });
+
+  test("uses logged sets from the active copy instead of the stored copy", () => {
+    const storedSession = createSession("session-1", {
+      completedAt: "2026-11-24T13:00:00Z",
+    });
+    const activeSession = createSession("session-1", {
+      completedAt: "2026-11-24T13:00:00Z",
+    });
+
+    activeSession.exercises[0].sets.push({
+      id: "active-extra-set",
+      reps: 10,
+      weightKg: null,
+      durationSeconds: null,
+    });
+
+    const referenceDate = new Date(2026, 10, 25, 12);
+
+    expect(
+      getWorkoutStatistics(
+        activeSession,
+        [storedSession],
+        catalog,
+        referenceDate,
+      ),
+    ).toEqual({
+      weekStartISO: "2026-11-23",
+      weekEndISO: "2026-11-29",
+      trainingDaysThisWeek: 1,
+      completedWorkoutsThisWeek: 1,
+      loggedSetsThisWeek: 2,
+      totalCompletedWorkouts: 1,
+    });
+  });
+
+  test.each([
+    { name: "completed", activeCompleted: true, expected: 1 },
+    { name: "unfinished", activeCompleted: false, expected: 0 },
+  ])(
+    "uses the active copy's $name status when the stored copy disagrees",
+    ({ activeCompleted, expected }) => {
+      const completedAt = "2026-11-24T13:00:00Z";
+      const activeSession = createSession("session-1", {
+        completedAt: activeCompleted ? completedAt : null,
+      });
+      const storedSession = createSession("session-1", {
+        completedAt: activeCompleted ? null : completedAt,
+      });
+      const referenceDate = new Date(2026, 10, 25, 12);
+
+      expect(
+        getWorkoutStatistics(
+          activeSession,
+          [storedSession],
+          catalog,
+          referenceDate,
+        ),
+      ).toEqual({
+        weekStartISO: "2026-11-23",
+        weekEndISO: "2026-11-29",
+        trainingDaysThisWeek: expected,
+        completedWorkoutsThisWeek: expected,
+        loggedSetsThisWeek: expected,
+        totalCompletedWorkouts: expected,
+      });
+    },
+  );
+
+  test("uses the active copy's assigned date for weekly membership", () => {
+    const storedSession = createSession("session-1", {
+      workoutDate: "2026-11-24",
+      completedAt: "2026-11-24T13:00:00Z",
+    });
+    const activeSession = createSession("session-1", {
+      workoutDate: "2026-11-22",
+      completedAt: "2026-11-24T13:00:00Z",
+    });
+    const referenceDate = new Date(2026, 10, 25, 12);
+
+    expect(
+      getWorkoutStatistics(
+        activeSession,
+        [storedSession],
+        catalog,
+        referenceDate,
+      ),
+    ).toEqual({
+      weekStartISO: "2026-11-23",
+      weekEndISO: "2026-11-29",
+      trainingDaysThisWeek: 0,
+      completedWorkoutsThisWeek: 0,
+      loggedSetsThisWeek: 0,
+      totalCompletedWorkouts: 1,
+    });
+  });
+});
