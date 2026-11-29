@@ -86,7 +86,10 @@
 - Verified date handling across three timezones, including DST boundaries.
 - All 213 tests across 8 suites pass.
 - TypeScript passes and no new lint warnings were introduced.
-
+- Configured GitHub Actions for frontend CI using Node 26.
+- Verified TypeScript, ESLint and all 213 tests on GitHub.
+- First CI run passed in 53 seconds.
+  
 Next:
 - Set up GitHub Actions for frontend CI.
 - Add authentication tests and improve account lifecycle management.

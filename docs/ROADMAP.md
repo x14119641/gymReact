@@ -28,11 +28,12 @@ Development should be incremental, preserving existing functionality and avoidin
 - Profile-loading error handling and current-date refresh.
 - Upgraded the mobile application to Expo SDK 58.
 - Automated tests for core workout logic and date handling.
-
+- Frontend CI with GitHub Actions.
+  
 ### Current limitations
 
 - Workout sessions are still stored in memory and disappear when the application restarts.
-- Frontend CI and authentication regression tests remain pending.
+- Authentication and API regression tests remain pending.
 - Architectural improvements identified during the frontend review remain pending.
 - Authentication initialization and account lifecycle need further improvements.
 - Workout duration and duration-based exercise logging are not fully implemented.
@@ -248,7 +249,7 @@ Workout duration will be addressed once its behaviour has been defined.
 - [x] Add tests for workout dates and calendar boundaries.
 - [x] Add tests for workout summaries, statistics and calendar activity.
 - [x] Document how to run the frontend tests.
-- [ ] Configure frontend CI with GitHub Actions.
+- [x] Configure frontend CI with GitHub Actions.
 - [ ] Add authentication and API regression tests.
 
 ### Targeted improvements
@@ -510,18 +511,14 @@ A Routine is a reusable workout definition. A Workout Session is a record of an 
 
 **M3.1 — Frontend Review and Testing**
 
-The core workout functionality and automated tests are now in place.
-
-The next priority is setting up frontend CI and improving authentication
-reliability before introducing local persistence.
+The core workout functionality, automated tests and frontend CI are now in place.
 
 ### Development order
 
-1. Configure frontend CI with GitHub Actions.
-2. Add authentication regression tests.
-3. Resolve authentication and account lifecycle issues.
-4. Complete targeted architectural improvements.
-5. Review persistence requirements and remaining verification checks.
-6. M4 — Local Persistence.
-7. M4.1 — Training Activity and Consistency.
-8. M5 — Workout Overview.
+1. Add authentication regression tests.
+2. Resolve authentication and account lifecycle issues.
+3. Complete targeted architectural improvements.
+4. Review persistence requirements and remaining verification checks.
+5. M4 — Local Persistence.
+6. M4.1 — Training Activity and Consistency.
+7. M5 — Workout Overview.
