@@ -7,18 +7,14 @@ import {
 } from "../model/types";
 import { ONBOARDING_STEPS } from "../model/onboardingSteps";
 import OnboardingReview from "../components/OnboardingReview";
-import { useRouter } from "expo-router";
 import type { ComponentType } from "react";
 import { submitOnboarding } from "@/src/services/profile";
 import { userProfileRecord } from "@/src/store/profile";
 
-
 export default function OnboardingFlowScreen() {
-  const router = useRouter();
-
   const [stepIndex, setStepIndex] = useState(0);
   const [answers, setAnswers] = useState<OnboardingAnswers>(
-    DEFAULT_ONBOARDING_ANSWERS
+    DEFAULT_ONBOARDING_ANSWERS,
   );
 
   const dataStepsCount = ONBOARDING_STEPS.length;
@@ -41,12 +37,11 @@ export default function OnboardingFlowScreen() {
 
     if (Array.isArray(valueForStep)) return valueForStep.length > 0;
     return valueForStep !== null;
-
-  }, [isReviewStep,step, valueForStep]);
+  }, [isReviewStep, step, valueForStep]);
 
   function setStepValue(next: any) {
     if (!step) return;
-    setAnswers((prev) => ({ ...prev, [step.key]: next } as OnboardingAnswers));
+    setAnswers((prev) => ({ ...prev, [step.key]: next }) as OnboardingAnswers);
   }
 
   function goBack() {
@@ -66,11 +61,11 @@ export default function OnboardingFlowScreen() {
         console.log("[onboarding] submit success -> reloading profile");
         return;
       } catch (error) {
-        Alert.alert(`Onboarding failed with error:  ${error}`)
+        Alert.alert(`Onboarding failed with error:  ${error}`);
         return; // stay on the review page page
       }
     }
-     // If we're on the last data step, next goes to Review
+    // If we're on the last data step, next goes to Review
     setStepIndex((i) => Math.min(i + 1, dataStepsCount));
   }
 
@@ -79,8 +74,10 @@ export default function OnboardingFlowScreen() {
     // arrays store as [], scalaras as null
     const skippedValue = Array.isArray(answers[step.key]) ? [] : null;
 
-    setAnswers((prev) => ({...prev, [step.key]:skippedValue}) as OnboardingAnswers);
-    setStepIndex((i) => Math.min(i+1, dataStepsCount));
+    setAnswers(
+      (prev) => ({ ...prev, [step.key]: skippedValue }) as OnboardingAnswers,
+    );
+    setStepIndex((i) => Math.min(i + 1, dataStepsCount));
   }
 
   const primaryLabel = isReviewStep ? "Finish" : "Next";
@@ -107,7 +104,12 @@ export default function OnboardingFlowScreen() {
         ) : (
           (() => {
             const StepComponent = step!.Component as ComponentType<any>;
-            return <StepComponent value={valueForStep as any} onChange={setStepValue} />;
+            return (
+              <StepComponent
+                value={valueForStep as any}
+                onChange={setStepValue}
+              />
+            );
           })()
         )}
       </OnboardingStepLayout>

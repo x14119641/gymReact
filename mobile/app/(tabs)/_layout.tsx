@@ -24,10 +24,11 @@ export default function RootTabs() {
         name="index"
         options={{
           title: "Home",
-          tabBarIcon: ({ color, focused }) => (
+
+          tabBarIcon: ({ focused }) => (
             <Ionicons
               name={focused ? "home" : "home-outline"}
-              color={color}
+              color={focused ? t.colors.primary : t.colors.textMuted}
               size={24}
             />
           ),
@@ -39,10 +40,11 @@ export default function RootTabs() {
         name="workout"
         options={{
           title: "Workout",
-          tabBarIcon: ({ color, focused }) => (
+
+          tabBarIcon: ({ focused }) => (
             <Ionicons
               name={focused ? "barbell" : "barbell-outline"}
-              color={color}
+              color={focused ? t.colors.primary : t.colors.textMuted}
               size={24}
             />
           ),
@@ -54,10 +56,11 @@ export default function RootTabs() {
         name="progress/index"
         options={{
           title: "Progress",
-          tabBarIcon: ({ color, focused }) => (
+
+          tabBarIcon: ({ focused }) => (
             <Ionicons
               name={focused ? "stats-chart" : "stats-chart-outline"}
-              color={color}
+              color={focused ? t.colors.primary : t.colors.textMuted}
               size={24}
             />
           ),
@@ -69,10 +72,11 @@ export default function RootTabs() {
         name="profile/index"
         options={{
           title: "Profile",
-          tabBarIcon: ({ color, focused }) => (
+
+          tabBarIcon: ({ focused }) => (
             <Ionicons
               name={focused ? "person" : "person-outline"}
-              color={color}
+              color={focused ? t.colors.primary : t.colors.textMuted}
               size={24}
             />
           ),

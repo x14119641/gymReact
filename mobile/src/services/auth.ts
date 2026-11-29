@@ -1,5 +1,5 @@
 import { api } from "./api";
-import type { User, RegisterPayload, Tokens } from "../types/user";
+import type { User, Tokens } from "../types/user";
 
 
 

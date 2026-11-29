@@ -15,18 +15,9 @@ import {
 import { SurfaceCard } from "@/src/components/SurfaceCard";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { useDateStore } from "@/src/store/dateStore";
-
-// MOCK DATA !!
-type Session = { id: string; title: string; time?: string };
-const MOCK_SESSIONS: Record<string, Session[]> = {
-  "2026-01-03": [{ id: "s1", title: "Push", time: "18:10" }],
-  "2026-01-06": [
-    { id: "s2", title: "Legs", time: "10:00" },
-    { id: "s3", title: "Mobility", time: "19:30" },
-  ],
-  "2026-01-12": [{ id: "s4", title: "Pull" }],
-  "2026-01-28": [{ id: "s5", title: "Legs" }],
-};
+import { getLocalDateISO, parseLocalDate } from "@/src/utils/dateUtils";
+import { useWorkoutSessionStore } from "@/src/store/workoutSessionStore";
+import { getWorkoutActivityByDate } from "@/src/features/workout/utils/workoutActivity";
 
 function buildMonthGrid(month: Date) {
   const start = startOfWeek(startOfMonth(month), { weekStartsOn: 1 });
@@ -45,31 +36,29 @@ export default function CalendarModal() {
   const t = useTheme();
   const router = useRouter();
 
-  //   Hone date
   const homeDateISO = useDateStore((s) => s.homeDateISO);
+  const setHomeDateISO = useDateStore((s) => s.setHomeDateISO);
+  const activeSession = useWorkoutSessionStore((s) => s.activeSession);
+  const sessions = useWorkoutSessionStore((s) => s.sessions);
 
-  const [browseISO, setBrowseISO] = React.useState(homeDateISO);
-  const browseDate = React.useMemo(() => new Date(browseISO), [browseISO]);
+  const selectedDate = React.useMemo(
+    () => parseLocalDate(homeDateISO) ?? new Date(),
+    [homeDateISO],
+  );
+  const todayISO = getLocalDateISO();
 
-  const [month, setMonth] = React.useState(() => startOfMonth(browseDate));
-
-  React.useEffect(() => {
-    // keep month header aligned with the browsed date
-    setMonth(startOfMonth(browseDate));
-  }, [browseISO]);
+  const [month, setMonth] = React.useState(() => startOfMonth(selectedDate));
 
   const days = React.useMemo(() => buildMonthGrid(month), [month]);
-  const trainedSet = React.useMemo(
-    () => new Set(Object.keys(MOCK_SESSIONS)),
-    [],
+  const activityByDate = React.useMemo(
+    () => getWorkoutActivityByDate(activeSession, sessions),
+    [activeSession, sessions],
   );
-  const sessions = MOCK_SESSIONS[browseISO] ?? [];
+  const selectedSessions = activityByDate[homeDateISO]?.sessions ?? [];
 
   return (
     <View style={[styles.screen, { backgroundColor: t.colors.background }]}>
-      <SurfaceCard
-        style={{ marginHorizontal: 12, marginTop: 12 }}
-      >
+      <SurfaceCard style={{ marginHorizontal: 12, marginTop: 12 }}>
         {/* Header */}
         <View
           style={[
@@ -91,10 +80,7 @@ export default function CalendarModal() {
             <Ionicons name="chevron-back" size={18} color={t.colors.text} />
           </Pressable>
           <View
-            style={[
-              styles.pillDivider,
-              { backgroundColor: t.colors.border },
-            ]}
+            style={[styles.pillDivider, { backgroundColor: t.colors.border }]}
           />
 
           <Text
@@ -104,10 +90,7 @@ export default function CalendarModal() {
             {format(month, "MMMM yyyy")}
           </Text>
           <View
-            style={[
-              styles.pillDivider,
-              { backgroundColor: t.colors.border },
-            ]}
+            style={[styles.pillDivider, { backgroundColor: t.colors.border }]}
           />
 
           <Pressable
@@ -134,45 +117,69 @@ export default function CalendarModal() {
         {/* Grid */}
         <View style={styles.grid}>
           {days.map((d) => {
-            const iso = format(d, "yyyy-MM-dd");
+            const iso = getLocalDateISO(d);
             const isMonth = isSameMonth(d, month);
-            const isActive = iso === browseISO;
-            const hasTraining = trainedSet.has(iso);
+            const isSelected = iso === homeDateISO;
+            const isToday = iso === todayISO;
+            const activity = activityByDate[iso];
+            const completedCount = activity?.completedCount ?? 0;
+            const unfinishedCount = activity?.unfinishedCount ?? 0;
 
             return (
               <Pressable
                 key={iso}
-                onPress={() => setBrowseISO(iso)}
+                onPress={() => {
+                  setHomeDateISO(iso);
+
+                  // An adjacent-month day is also selectable.
+                  if (!isMonth) {
+                    setMonth(startOfMonth(d));
+                  }
+                }}
                 style={[
                   styles.cell,
                   {
-                    borderColor: isActive
+                    borderColor: isSelected
                       ? t.colors.primary
-                      : t.colors.border,
-                    backgroundColor: isActive
+                      : isToday
+                        ? t.colors.borderStrong
+                        : t.colors.border,
+                    backgroundColor: isSelected
                       ? t.colors.surfaceSecondary
                       : "transparent",
                     opacity: isMonth ? 1 : 0.35,
                   },
                 ]}
                 hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={`${format(d, "EEEE, d MMMM yyyy")}${
+                  isToday ? ", today" : ""
+                }, ${completedCount} completed workouts, ${unfinishedCount} in progress`}
+                accessibilityState={{ selected: isSelected }}
               >
                 <Text style={[styles.dayNum, { color: t.colors.text }]}>
                   {format(d, "d")}
                 </Text>
-
-                {hasTraining && (
-                  <View
-                    style={[
-                      styles.dotBottom,
-                      {
-                        backgroundColor: t.colors.primary,
-                        borderColor: isActive
-                          ? t.colors.surfaceSecondary
-                          : "transparent",
-                      },
-                    ]}
-                  />
+                
+                {activity && (
+                  <View style={styles.activityDots} pointerEvents="none">
+                    {completedCount > 0 && (
+                      <View
+                        style={[
+                          styles.activityDot,
+                          { backgroundColor: t.colors.success },
+                        ]}
+                      />
+                    )}
+                    {unfinishedCount > 0 && (
+                      <View
+                        style={[
+                          styles.activityDot,
+                          { backgroundColor: t.colors.warning },
+                        ]}
+                      />
+                    )}
+                  </View>
                 )}
               </Pressable>
             );
@@ -180,25 +187,25 @@ export default function CalendarModal() {
         </View>
 
         {/* Dvider */}
-        <View
-          style={[styles.hRule, { backgroundColor: t.colors.border }]}
-        />
+        <View style={[styles.hRule, { backgroundColor: t.colors.border }]} />
 
         {/* Sessions */}
         <Text style={[styles.sectionTitle, { color: t.colors.textMuted }]}>
-          Session {browseISO}
+          {format(selectedDate, "EEEE, d MMMM yyyy")} ·{" "}
+          {selectedSessions.length}{" "}
+          {selectedSessions.length === 1 ? "workout" : "workouts"}
         </Text>
 
         <ScrollView
           style={{ maxHeight: 220 }}
           showsVerticalScrollIndicator={false}
         >
-          {sessions.length === 0 ? (
+          {selectedSessions.length === 0 ? (
             <Text style={{ color: t.colors.textMuted, paddingVertical: 10 }}>
               No session logged.
             </Text>
           ) : (
-            sessions.map((s) => (
+            selectedSessions.map((s) => (
               <View
                 key={s.id}
                 style={[
@@ -210,10 +217,10 @@ export default function CalendarModal() {
                 ]}
               >
                 <Text style={{ color: t.colors.text, fontWeight: "900" }}>
-                  {s.title}
+                  {s.name}
                 </Text>
                 <Text style={{ color: t.colors.textMuted, fontWeight: "800" }}>
-                  {s.time ?? ""}
+                  {s.completedAt !== null ? "Completed" : "In progress"}
                 </Text>
               </View>
             ))
@@ -222,6 +229,20 @@ export default function CalendarModal() {
 
         {/* Footer */}
         <View style={styles.footer}>
+          <Pressable
+            onPress={() => {
+              const today = new Date();
+              setHomeDateISO(getLocalDateISO(today));
+              setMonth(startOfMonth(today));
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Return to today"
+            style={styles.todayAction}
+          >
+            <Text style={{ color: t.colors.primary, fontWeight: "700" }}>
+              Today
+            </Text>
+          </Pressable>
           <Pressable
             onPress={() => router.back()}
             style={[
@@ -243,7 +264,25 @@ export default function CalendarModal() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
+  screen: {
+    flex: 1,
+  },
+
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+  },
+
+  cell: {
+    width: "13.6%",
+    aspectRatio: 1,
+    borderWidth: 1,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 10,
+  },
 
   dowRow: {
     flexDirection: "row",
@@ -263,21 +302,6 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
   },
 
-  grid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-  },
-  cell: {
-    width: "13.6%",
-    aspectRatio: 1,
-    borderWidth: 1,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 10,
-  },
-
   footer: {
     marginTop: 12,
     width: "100%",
@@ -293,17 +317,6 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingVertical: 12,
     alignItems: "center",
-  },
-  dotBottom: {
-    position: "absolute",
-    bottom: 2,
-    left: "50%",
-    width: 6,
-    height: 6,
-
-    transform: [{ translateX: -3 }],
-    borderWidth: 2,
-    borderRadius: 99,
   },
 
   hRule: { width: "100%", height: 1, opacity: 0.9, marginVertical: 12 },
@@ -348,5 +361,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "900",
     letterSpacing: 0.8,
+  },
+  activityDots: {
+    position: "absolute",
+    bottom: 2,
+    flexDirection: "row",
+    gap: 3,
+  },
+  activityDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+  },
+  todayAction: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 4,
   },
 });

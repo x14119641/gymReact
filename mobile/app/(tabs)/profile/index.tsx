@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   View,
   Text,
@@ -10,7 +9,6 @@ import {
 import { SettingRow } from "@/src/components/SettingRow";
 import { mockProfile } from "@/src/mocks/profile.mock";
 import { useTheme } from "@/src/theme/ThemeProvider";
-import { useRouter } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { SurfaceCard } from "@/src/components/SurfaceCard";
 import { useAuth } from "@/src/store/auth";
@@ -18,8 +16,6 @@ import { useAuth } from "@/src/store/auth";
 export default function ProfileScreen() {
   //   Mock data
   const t = useTheme();
-  const route = useRouter();
-  const [weightUnit, setWeightUnit] = useState(mockProfile.settings.weightUnit);
 
   const logout = useAuth((s) => s.logout);
 

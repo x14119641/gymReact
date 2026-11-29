@@ -1,5 +1,202 @@
 # Dev Log
 
+## 2026-11-29
+
+- Started M3.1 by reviewing and testing the current application.
+- Decided to upgrade Expo from SDK 54 to SDK 58 before implementing
+  automated tests and local persistence.
+- Created a separate Git branch for the SDK migration.
+- Successfully upgraded to SDK 55 and updated the related dependencies
+  and Expo configuration.
+- Passed Expo Doctor and TypeScript checks. The existing ESLint warning
+  in the root layout remains.
+- Fixed an emulator storage issue and increased its storage to 16 GB
+  and RAM to 4 GB.
+- Manually tested the application after the upgrade. Everything seems
+  to work as expected.
+- Noticed a white strip during some navigation transitions, particularly
+  when closing the monthly calendar or the exercise screen.
+  We will investigate this after reaching SDK 58.
+- Upgraded to SDK 57 and updated the related dependencies.
+- Continued experiencing stability and connectivity issues
+  with the Android emulator.
+- Recreated the virtual device using Android 15, but the
+  problems persisted.
+- Identified crashes in Android system applications and
+  connectivity services.
+- Updated Android Emulator from 36.2.12 to 37.3.10 and
+  Android SDK Platform-Tools from 36.0.0 to 37.0.3.
+- The emulator now runs much more smoothly, and GymReact
+  is working again without additional application changes.
+- Passed dependency compatibility, TypeScript and all
+  21 Expo Doctor checks.
+- ESLint reports no errors and the same three known warnings.
+- Manually tested the application on SDK 57.
+  Everything seems to work as expected.
+- The two previously identified navigation glitches remain.
+- Upgraded to Expo SDK 58, React Native 0.88.1 and React 19.3.
+- Updated Jest to version 30 and aligned the testing dependencies.
+- Made minor compatibility changes to the authentication layout,
+  tab navigation and exercise screen.
+- Replaced the deprecated initialRouteName setting with anchor.
+- Updated Axios from 1.13.1 to 1.21.1 to address security vulnerabilities.
+- Passed dependency compatibility, TypeScript and all
+  20 Expo Doctor checks.
+- ESLint reports no errors and the same three known warnings.
+- Manually tested the application on SDK 58.
+  Everything tested seems to work as expected.
+- Confirmed that workout sessions are lost after logout.
+  This is expected until local persistence is implemented in M4.
+- Reviewed the remaining dependency vulnerabilities and
+  evaluated the proposed npm audit fixes.
+- Applied npm audit fixes without forcing breaking dependency changes.
+- Reduced the total audit findings from 44 on SDK 54 to 22 on SDK 58.
+- Resolved all high and critical severity findings.
+- Only three moderate findings remain when excluding dev dependencies.
+- Left the remaining glob and minimatch vulnerabilities pending
+  compatible upstream updates.
+- Passed dependency compatibility, TypeScript and all
+  20 Expo Doctor checks after the security updates.
+- ESLint reports no errors and the same three known warnings.
+- Manually tested the application again after the security updates.
+- Investigated two navigation transition glitches in dark mode.
+- Connected Expo Router's navigation theme to the custom app theme.
+- Resolved the white strip when closing the exercise details screen.
+- Identified an exposed root stack background during calendar
+  dismissal using a temporary colour-marker test.
+- Applied a dynamic theme background behind the root navigator.
+- Verified that the white flashes no longer appear.
+- TypeScript passes and ESLint reports no errors and the
+  same three known warnings.
+- Configured Jest 30 using the Expo testing preset.
+- Added npm scripts for running tests and watch mode.
+- Defined a feature-based test directory structure.
+- Added the first unit test for exercise progress validation.
+- Verified TypeScript transformation and import alias resolution.
+- Extended ESLint to include the tests directory.
+- Successfully passed the first automated test.
+- TypeScript passes without errors.
+- ESLint reports no errors. An uncached lint run revealed
+  an additional Axios warning, pending further review.
+- Documented the testing commands in the mobile README.
+- Set up Jest and organized frontend tests by feature.
+- Added unit tests for exercise progress, date handling,
+  the exercise catalog and workout session management.
+- Added tests for workout summaries, statistics and calendar activity.
+- Verified date handling across three timezones, including DST boundaries.
+- All 213 tests across 8 suites pass.
+- TypeScript passes and no new lint warnings were introduced.
+- Configured GitHub Actions for frontend CI using Node 26.
+- Verified TypeScript, ESLint and all 213 tests on GitHub.
+- First CI run passed in 53 seconds.
+  
+Next:
+- Set up GitHub Actions for frontend CI.
+- Add authentication tests and improve account lifecycle management.
+- Prepare for local workout persistence.
+
+## 2026-11-28
+
+- Continued working on the Home screen and workout session management.
+- Connected both workout creation entry points to the selected calendar date.
+- Prevented workout creation on future dates and duplicate sessions caused by rapid taps.
+- Updated the Freestyle screen to display the assigned workout date and preserve the selected date when returning Home.
+
+### Home and Calendar
+
+- Redesigned the weekly calendar with a month/year header, circular date selection and activity indicators.
+- Integrated the selected date, workout count and Add Workout action into the calendar.
+- Preserved weekly navigation and shared date selection with the monthly calendar.
+- Created reusable workout cards showing session status, exercise counts, logged sets and muscles trained.
+- Added exercise completion progress bars to unfinished workouts.
+- Replaced the mock dashboard statistics with real workout data:
+  - Weekly training days against the user's training goal.
+  - Logged sets from completed workouts during the current week.
+  - Total completed workouts.
+- Added contextual colours and messages depending on weekly goal progress.
+- Improved Home scrolling and empty states while keeping the floating activity button accessible.
+
+### Workout Session Management
+
+- Added workout deletion by session ID with a confirmation dialog.
+- Supported deletion of both active and stored workout sessions.
+- Prevented repeated workout completion from overwriting existing completion metadata.
+
+### Reliability and Cleanup
+
+- Added error handling for failed profile requests to prevent the weekly goal from remaining in a loading state.
+- Added current-date refresh when the application resumes, regains focus or reaches midnight.
+- Cleaned up unused variables, imports and other ESLint warnings.
+- ESLint now reports zero errors and one remaining warning.
+- Deferred the root layout effect dependency warning for a focused authentication review.
+
+### Testing
+
+- Manually tested the calendar redesign, workout cards and workout deletion.
+- Reviewed the workout statistics, date handling and session lifecycle.
+- Final TypeScript verification and some Android edge-case checks remain pending.
+- Actual midnight rollover and exact completion metadata preservation still need explicit verification.
+
+### Next Steps
+
+- Perform a read-only review of the frontend architecture, naming conventions and code organization.
+- Review authentication and readiness for local persistence.
+- Introduce automated tests for the workout store and core utility functions.
+- Apply targeted architectural improvements where necessary.
+- Continue with local persistence.
+  
+## 2026-11-27
+
+- Started working on M3 — Home Integration & Dashboard.
+- Reviewed the Home screen and discussed how the calendar, workout cards and training statistics should work.
+
+### Workout dates and Home
+
+- Added `workoutDate` to the workout session model.
+- Kept the workout date separate from the creation and completion timestamps.
+- Created shared utilities for handling local dates.
+- Home now displays workouts for the selected date.
+- Added the selected date, workout count and consistent sorting.
+- Added an empty state for days without workouts.
+
+### Calendar
+
+- Improved week navigation so users can browse previous and future weeks without the original three-week limitation.
+- Fixed an issue where the selected date was being reset.
+- Connected the weekly and monthly calendars to the same selected date in Zustand.
+- Replaced the mock calendar data with actual workout sessions.
+- Added green and warning indicators for completed and unfinished workouts.
+- Added a Today action to both calendars.
+- Fixed some rendering issues introduced while updating the calendar components.
+
+### Decisions
+
+- Users will be able to log workouts for previous dates, but not future dates.
+- The calendar's Add Workout button will start a freestyle workout directly.
+- The floating `+` button will remain a general activity menu.
+- Home statistics will be calculated from actual workout data rather than mock values.
+- Weekly training goals will use the training frequency selected during onboarding.
+- The unified calendar, activity heatmap and training streaks will be implemented after local persistence.
+- Workout duration will not be calculated from creation and completion timestamps, as these may not represent the actual training time.
+
+### Testing
+
+- Manually tested date selection, week navigation and returning to today.
+- Verified that both calendars update the workout list on Home.
+- Tested completed and unfinished workout indicators.
+- The first three steps of M3 are now working.
+
+### Next steps
+
+- Connect both workout creation entry points to the selected date.
+- Display the assigned workout date in Freestyle.
+- Create reusable workout cards with exercise progress, logged sets and muscle groups.
+- Replace the mock Hero statistics and improve the Home layout.
+- Add workout deletion and complete the remaining cleanup and verification.
+- Continue with M4 — Local Persistence.
+
+Workout sessions are still stored in memory.
+
 ## 2026-11-26
 
 - Continued working on the Freestyle Workout and finished M2 — Workout Session Lifecycle.

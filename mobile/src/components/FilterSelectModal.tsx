@@ -36,7 +36,7 @@ export function FilterSelectModal({
     >
       <View style={styles.overlay}>
         <Pressable
-          style={StyleSheet.absoluteFillObject}
+          style={StyleSheet.absoluteFill}
           onPress={onClose}
           accessibilityRole="button"
           accessibilityLabel="Close filter"

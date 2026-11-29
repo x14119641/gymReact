@@ -14,31 +14,33 @@ Development should be incremental, preserving existing functionality and avoidin
 
 ### Already implemented
 
-- Authentication, onboarding and navigation.
-- Light and dark themes.
-- Frontend exercise catalog and exercise detail screens.
-- Multiple independent workout sessions.
-- Creating, reopening, switching and editing workouts.
-- Exercise selection, configuration and notes.
-- Repetition and weight logging.
-- Workout completion with timestamp and optional effort rating.
-- Editing completed workouts while preserving completion information.
-- Basic Home workout list.
-- Automatic exercise completion indicators.
-- Logged and target set counts.
-- Workout and exercise navigation controls.
-
+- Authentication, onboarding, navigation and light/dark themes.
+- Frontend exercise catalog and exercise detail pages.
+- Multiple independent workout sessions managed through Zustand.
+- Workout creation, reopening, switching, editing, completion and deletion.
+- Exercise selection, configuration, notes and repetition/weight logging.
+- Exercise completion indicators and logged set counts.
+- Editable completed workouts with completion metadata safeguards.
+- Date-based workout creation and filtering.
+- Weekly and monthly calendars with shared date selection and workout activity indicators.
+- Reusable workout cards with session statistics and exercise completion progress.
+- Home dashboard with real workout statistics and weekly training goals.
+- Profile-loading error handling and current-date refresh.
+- Upgraded the mobile application to Expo SDK 58.
+- Automated tests for core workout logic and date handling.
+- Frontend CI with GitHub Actions.
+  
 ### Current limitations
 
-- Workout sessions are stored in memory.
-- Home does not yet filter workouts by date.
-- Workout cards and summary statistics are pending.
-- Freestyle displays today's date instead of the session date.
-- Exercise Overview scrolling needs correction.
-- Duration-based logging is not implemented.
-- Workout renaming is not available through the UI.
-- Workout Overview, exercise history and saved routines are pending.
-- Final static checks are pending.
+- Workout sessions are still stored in memory and disappear when the application restarts.
+- Authentication and API regression tests remain pending.
+- Architectural improvements identified during the frontend review remain pending.
+- Authentication initialization and account lifecycle need further improvements.
+- Workout duration and duration-based exercise logging are not fully implemented.
+- Workout Overview, exercise history and saved routines remain pending.
+- Workout data is not yet connected to the backend.
+- Some final Android verification cases remain pending.
+  
 
 ---
 
@@ -105,70 +107,176 @@ Development should be incremental, preserving existing functionality and avoidin
 
 ### Follow-ups
 
-- [ ] Correct Exercise Overview scrolling.
-- [ ] Remove unused imports, state and temporary logs.
-- [ ] Run final TypeScript and lint checks.
-- [ ] Verify exact completion metadata preservation.
+- [x] Correct Exercise Overview scrolling.
+- [x] Remove unused imports, state and temporary logs.
+- [x] Correct workout date handling during M3.
+- [x] Prevent repeated completion from overwriting completion metadata.
+- [x] Run ESLint and resolve straightforward warnings.
+- [x] Confirm final TypeScript check.
+- [x] Verify exact completion timestamp and effort preservation.
 
-Session date handling will be addressed during M3. Local persistence remains part of M4.
+The remaining root layout ESLint warning will be addressed during the authentication review.
 
 ---
 
-## M3 — Home Integration
+## M3 — Home Integration & Dashboard
 
-**Goal:** Turn Home into a date-based view of performed workouts.
+**Goal:** Turn Home into a useful date-based view of performed workouts and training activity.
 
-### Already implemented during M2
+**Status:** Implementation completed — 2026-11-28. Final verification pending.
 
-- [x] Display completed and unfinished workouts.
-- [x] Open workout sessions from Home.
-- [x] Support multiple workout sessions.
-- [x] Provide a basic empty state.
-- [x] Keep the floating Add Workout button.
+### Step 1 — Workout dates
 
-### Remaining tasks
+- [x] Add an assigned workout date to the session model.
+- [x] Separate the workout date from creation and completion timestamps.
+- [x] Introduce shared local date utilities.
+- [x] Support workouts assigned to previous dates.
+- [x] Prevent workout creation on future dates.
 
-- [ ] Filter workouts by the selected calendar date.
-- [ ] Display the selected date and number of workouts.
-- [ ] Add an empty state for dates without workouts.
-- [ ] Sort workouts consistently.
-- [ ] Create reusable workout cards.
-- [ ] Connect the calendar's Add Workout action.
-- [ ] Display the correct session date when reopening a workout.
-- [ ] Verify light and dark themes.
+### Step 2 — Home filtering
 
-### Workout card design
+- [x] Display workouts associated with the selected date.
+- [x] Support completed and unfinished sessions.
+- [x] Sort workouts consistently.
+- [x] Display the selected date and workout count.
+- [x] Handle dates without workouts.
 
-All workout cards should include:
+### Step 3 — Calendar integration
 
-- Workout name.
-- Dumbbell icon.
-- Workout status.
-- Navigation chevron.
-- Rounded corners and consistent spacing.
-- Existing theme colours.
+- [x] Connect the weekly and monthly calendars to shared date selection.
+- [x] Display real workout activity indicators.
+- [x] Support navigation between weeks and months.
+- [x] Distinguish completed and unfinished workout activity.
+- [x] Add navigation back to the current date.
+- [x] Handle local dates and calendar boundaries.
 
-Completed workout cards should also display:
+### Step 4 — Workout creation and navigation
 
-- Number of exercises.
-- Number of logged sets.
-- Workout duration.
-- Muscle groups trained.
+- [x] Connect the calendar's Add Workout action.
+- [x] Keep the floating activity button.
+- [x] Use a shared workout creation handler.
+- [x] Create workouts using the selected date.
+- [x] Prevent duplicate creation caused by rapid taps.
+- [x] Display the assigned date inside Freestyle.
+- [x] Preserve the workout date when returning Home.
 
-Unfinished workout cards should also display:
+### Step 5 — Workout cards
 
-- Number of completed exercises.
-- Total number of exercises.
-- Exercise completion progress bar.
+- [x] Create reusable workout cards.
+- [x] Display workout name and completion status.
+- [x] Display exercise and logged set counts for completed workouts.
+- [x] Display muscles trained.
+- [x] Display exercise completion progress for unfinished workouts.
+- [x] Add exercise completion progress bars.
+- [x] Reuse existing exercise progress and workout summary utilities.
 
-### Technical considerations
+Workout duration will be addressed once its behaviour has been defined.
 
-- Reuse exerciseProgress.ts for exercise completion and logged set calculations.
+### Step 6 — Home dashboard
+
+- [x] Replace mock dashboard statistics with real workout data.
+- [x] Display weekly training days against the user's training goal.
+- [x] Display valid logged sets from completed workouts during the current week.
+- [x] Display total completed workouts.
+- [x] Add contextual colours, icons and messages for weekly goal progress.
+- [x] Handle missing training goals and profile-loading errors.
+- [x] Use a single vertical scrolling layout.
+- [x] Keep the floating activity button outside the scrolling content.
+- [x] Distinguish new users from dates without workouts.
+- [x] Redesign the weekly calendar and integrate the selected date, workout count and Add Workout action.
+- [x] Refresh current-date information on focus, resume and midnight.
+
+### Step 7 — Deletion, cleanup and verification
+
+- [x] Add workout deletion by session ID.
+- [x] Support deletion of active and stored sessions.
+- [x] Require confirmation before deleting a workout.
+- [x] Update Home statistics and calendar indicators after deletion.
+- [x] Prevent repeated completion from changing existing completion metadata.
+- [x] Review and clean up unused code.
+- [x] Manually verify workout deletion.
+- [x] Run ESLint: zero errors and one deferred warning.
+- [x] Confirm final TypeScript check.
+- [ ] Complete remaining Android verification cases.
+- [x] Verify exact completion timestamp and effort preservation.
+- [ ] Verify actual midnight rollover.
+
+### Deferred issues
+
+- Review the root authentication bootstrap effect dependencies while preserving startup and token-restoration behaviour.
 - Define how workout duration should be calculated.
-- Handle empty workouts and unavailable exercise catalog entries.
-- Avoid storing statistics that can be calculated from existing workout data.
+- Introduce the unified calendar, activity heatmap and training streaks during M4.1.
 
-**Completion criteria:** Users can select a date, view their workouts and relevant statistics, and open any workout directly from Home.
+**Completion criteria:** Users can create, view, reopen, edit, complete and delete workouts associated with a selected date, while Home displays relevant training statistics.
+
+---
+
+## M3.1 — Frontend Review and Testing
+
+**Goal:** Review the existing frontend architecture and establish a reliable testing foundation before introducing local persistence.
+
+**Status:** In progress — core workout and date tests completed.
+
+### Architecture review
+
+- [x] Review the current frontend directory structure.
+- [x] Review Expo Router organization and screen responsibilities.
+- [x] Review the separation between shared and feature-specific components.
+- [x] Review naming conventions across components, screens, stores, types and utilities.
+- [x] Review component responsibilities and duplicated logic.
+- [x] Review Zustand store organization and data integrity.
+- [x] Identify potential issues before introducing local persistence.
+- [ ] Define consistent architectural conventions for future development.
+
+### Authentication review
+
+- [x] Review authentication initialization and token restoration.
+- [x] Review access and refresh token handling.
+- [x] Review the remaining root layout effect dependency warning.
+- [x] Review profile-loading and startup error handling.
+- [x] Review login and logout behaviour in preparation for account-scoped persistence.
+
+### Automated testing
+
+- [x] Upgrade Expo and review testing compatibility.
+- [x] Configure the frontend testing environment.
+- [x] Define test organization and naming conventions.
+- [x] Add tests for workout session creation and switching.
+- [x] Add tests for workout editing, completion and deletion.
+- [x] Add tests for completion metadata preservation.
+- [x] Add tests for exercise progress and logged set validation.
+- [x] Add tests for exercise catalog integrity.
+- [x] Add tests for workout dates and calendar boundaries.
+- [x] Add tests for workout summaries, statistics and calendar activity.
+- [x] Document how to run the frontend tests.
+- [x] Configure frontend CI with GitHub Actions.
+- [ ] Add authentication and API regression tests.
+
+### Targeted improvements
+
+### Targeted improvements
+
+- [x] Review the findings from the architectural audit.
+- [x] Prioritize changes that improve maintainability or prevent functional issues.
+- [ ] Reorganize files and components where justified.
+- [ ] Improve inconsistent naming where necessary.
+- [ ] Resolve authentication issues required before persistence.
+- [ ] Define exercise catalog compatibility with historical workouts.
+- [ ] Define data validation and account isolation requirements for persistence.
+- [ ] Run automated tests after structural changes.
+- [ ] Run TypeScript and ESLint checks.
+- [ ] Verify that existing functionality remains unchanged.
+
+### Development approach
+
+- Review the existing architecture before making structural changes.
+- Introduce automated tests before substantial refactoring.
+- Avoid reorganizing files purely for stylistic reasons.
+- Keep the current UI and working functionality.
+- Prioritize improvements that will benefit upcoming milestones.
+- Leave advanced component and end-to-end testing for later.
+
+**Completion criteria:** The frontend has a consistent architecture, a working automated test suite for its core business logic and a reliable foundation for local persistence.
 
 ---
 
@@ -176,16 +284,69 @@ Unfinished workout cards should also display:
 
 **Goal:** Prevent workout data from disappearing when the application closes.
 
-- [ ] Choose a suitable local persistence solution.
-- [ ] Persist the workout session collection.
-- [ ] Restore sessions when the app restarts.
+- [ ] Review available local persistence solutions.
+- [ ] Persist the workout session collection and active session.
+- [ ] Restore workout data when the application restarts.
 - [ ] Preserve unfinished workouts.
 - [ ] Preserve completed workouts and subsequent edits.
-- [ ] Handle storage initialization and possible errors.
+- [ ] Preserve workout dates, notes and completion metadata.
+- [ ] Separate locally stored workout data by user account.
+- [ ] Define how login and logout interact with locally stored workouts.
+- [ ] Prevent workout data from being displayed under the wrong account.
+- [ ] Handle storage initialization and hydration.
+- [ ] Handle storage errors.
+- [ ] Consider storage versioning and future data migrations.
+- [ ] Add automated tests for persistence and restoration.
 - [ ] Test persistence on the Android emulator.
 
-**Completion criteria:** Workout data survives application restarts without requiring the backend.
+**Completion criteria:** Workout data survives application restarts, remains associated with the correct user and can be accessed without requiring backend workout endpoints.
 
+---
+
+## M4.1 — Training Activity & Consistency
+
+**Goal:** Help users understand their training habits and consistency over time.
+
+### Calendar
+
+- [ ] Introduce a unified calendar component on Home.
+- [ ] Support Week, Month and Activity views.
+- [ ] Keep the weekly view as the default.
+- [ ] Share the selected date across all calendar views.
+- [ ] Allow users to select a date directly from the activity view.
+- [ ] Consider remembering the user's preferred calendar view.
+
+### Activity heatmap
+
+- [ ] Create a GitHub-style training activity heatmap.
+- [ ] Start with a 12-week activity view.
+- [ ] Use fully logged sets to represent daily training activity.
+- [ ] Display different activity levels based on training volume.
+- [ ] Distinguish unfinished workouts from completed activity.
+- [ ] Keep today and the selected date visually identifiable.
+- [ ] Support light and dark themes.
+
+### Training consistency
+
+- [ ] Calculate weekly training goal completion.
+- [ ] Display the current training streak.
+- [ ] Display the longest training streak.
+- [ ] Calculate streaks from weeks where the training goal was achieved.
+- [ ] Avoid breaking a streak before the current week has finished.
+- [ ] Handle users without a configured training goal.
+- [ ] Define how changes to weekly training goals affect historical statistics.
+- [ ] Consider training milestones and achievements.
+
+### Decisions
+
+- Use actual training data rather than artificial experience points or levels.
+- Training consistency should be based on realistic weekly goals.
+- Do not assume that a day without a workout is a planned rest day.
+- Keep historical training goals separate from future goal changes.
+- Consider planned rest weeks, holidays and deloads later.
+- Keep advanced coaching and AI recommendations for future development.
+
+**Completion criteria:** Users can review their training activity, weekly goals and consistency over time using their locally stored workout history.
 ---
 
 ## M5 — Workout Overview
@@ -250,7 +411,7 @@ A Routine is a reusable workout definition. A Workout Session is a record of an 
 
 ## M8 — Frontend Review and Polish
 
-**Goal:** Review the frontend before backend integration.
+**Goal:** Perform a final frontend review and address remaining issues before backend integration.
 
 - [ ] Review remaining issues from the October frontend audit.
 - [ ] Check `FilterSelectModal` dismissal and All selection behavior.
@@ -335,20 +496,29 @@ A Routine is a reusable workout definition. A Workout Session is a record of an 
 - Work incrementally, one feature at a time.
 - Preserve existing working functionality.
 - Avoid unnecessary abstractions and large refactors.
+- Keep routing, presentation and business logic responsibilities clear.
+- Follow consistent naming and directory conventions.
+- Add automated tests for important business logic.
+- Use automated tests to detect regressions during refactoring.
+- Review architectural recommendations before implementing them.
 - Validate the frontend before backend integration.
 - Keep `docs/DEVLOG.md` updated with completed work and important decisions.
 - Update this roadmap as milestones are completed or priorities change.
-
+  
 ---
 
 ## Immediate Priority
 
-**M3 — Home Integration**
+**M3.1 — Frontend Review and Testing**
 
-Build on the basic workout list implemented during M2.
+The core workout functionality, automated tests and frontend CI are now in place.
 
-Start by connecting the workout list to the selected calendar date, then introduce reusable workout cards with statistics and exercise completion progress.
+### Development order
 
-Keep the existing Home design and theme.
-
-After completing M3, continue with M4 — Local Persistence.
+1. Add authentication regression tests.
+2. Resolve authentication and account lifecycle issues.
+3. Complete targeted architectural improvements.
+4. Review persistence requirements and remaining verification checks.
+5. M4 — Local Persistence.
+6. M4.1 — Training Activity and Consistency.
+7. M5 — Workout Overview.
