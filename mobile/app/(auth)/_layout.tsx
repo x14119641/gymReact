@@ -9,7 +9,7 @@ export default function AuthLayout() {
   if (!hydrated || accessToken) return null;
 
   return (
-    <Stack screenOptions={{ headerShown: false }} initialRouteName="login">
+    <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="login" />
       <Stack.Screen name="register" />
     </Stack>

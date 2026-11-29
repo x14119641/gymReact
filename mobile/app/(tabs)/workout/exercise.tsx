@@ -469,7 +469,7 @@ export default function ExerciseScreen() {
                     Add set
                   </Text>
                 </Pressable>
-              ) : null
+              ) : undefined
             }
           />
         </View>

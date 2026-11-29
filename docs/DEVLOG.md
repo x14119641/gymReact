@@ -34,8 +34,27 @@
 - Manually tested the application on SDK 57.
   Everything seems to work as expected.
 - The two previously identified navigation glitches remain.
+- Upgraded to Expo SDK 58, React Native 0.88.1 and React 19.3.
+- Updated Jest to version 30 and aligned the testing dependencies.
+- Made minor compatibility changes to the authentication layout,
+  tab navigation and exercise screen.
+- Replaced the deprecated initialRouteName setting with anchor.
+- Updated Axios from 1.13.1 to 1.21.1 to address security vulnerabilities.
+- Passed dependency compatibility, TypeScript and all
+  20 Expo Doctor checks.
+- ESLint reports no errors and the same three known warnings.
+- Manually tested the application on SDK 58.
+  Everything tested seems to work as expected.
+- Confirmed that workout sessions are lost after logout.
+  This is expected until local persistence is implemented in M4.
+- Reviewed the remaining dependency vulnerabilities and
+  evaluated the proposed npm audit fixes.
 
-Next: upgrade to SDK 58 and perform the final regression testing.
+Next:
+- Commit the SDK 58 migration.
+- Address the remaining dependency vulnerabilities where possible.
+- Investigate the two existing navigation glitches.
+- Complete the final verification and merge into development.
 
 ## 2026-11-28
 
