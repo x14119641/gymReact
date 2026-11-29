@@ -7,8 +7,8 @@ import {
   test,
 } from "@jest/globals";
 import * as Crypto from "expo-crypto";
-
 import { useWorkoutSessionStore } from "@/src/store/workoutSessionStore";
+import { exercises } from "@/src/mocks/exercises.mock";
 
 jest.mock("expo-crypto", () => ({
   randomUUID: jest.fn(),
@@ -394,5 +394,124 @@ describe("workout reset", () => {
 
     expect(state.activeSession).toBeNull();
     expect(state.sessions).toEqual([]);
+  });
+});
+
+describe("workout exercise creation and independence", () => {
+  test("adds a catalog exercise with its defaults and independent empty sets", () => {
+    const store = useWorkoutSessionStore.getState();
+    const catalogExercise = exercises.find(
+      (exercise) => exercise.id === "bench-press",
+    )!;
+
+    store.startWorkout();
+    store.addExercise(catalogExercise.id);
+
+    const session = useWorkoutSessionStore.getState().activeSession!;
+
+    expect(session.exercises).toHaveLength(1);
+
+    const addedExercise = session.exercises[0];
+
+    expect(addedExercise.exerciseId).toBe(catalogExercise.id);
+    expect(addedExercise.config).toEqual(catalogExercise.defaultConfig);
+    expect(addedExercise.sets).toHaveLength(
+      catalogExercise.defaultConfig.targetSets!,
+    );
+
+    const ids = [
+      session.id,
+      addedExercise.id,
+      ...addedExercise.sets.map((set) => set.id),
+    ];
+
+    expect(new Set(ids).size).toBe(ids.length);
+
+    for (const set of addedExercise.sets) {
+      expect(set).toEqual({
+        id: expect.any(String),
+        reps: null,
+        weightKg: null,
+        durationSeconds: null,
+      });
+    }
+  });
+
+  test("ignores an exercise ID that is not in the catalog", () => {
+    const store = useWorkoutSessionStore.getState();
+
+    store.startWorkout();
+    store.addExercise("bench-press");
+
+    const before = useWorkoutSessionStore.getState();
+
+    store.addExercise("unknown-exercise");
+
+    expect(useWorkoutSessionStore.getState()).toEqual(before);
+  });
+
+  test("keeps repeated occurrences and catalog defaults independent", () => {
+    const store = useWorkoutSessionStore.getState();
+    const catalogExercise = exercises.find(
+      (exercise) => exercise.id === "bench-press",
+    )!;
+    const originalDefaults = { ...catalogExercise.defaultConfig };
+
+    store.startWorkout();
+    store.addExercise(catalogExercise.id);
+    store.addExercise(catalogExercise.id);
+
+    const before = useWorkoutSessionStore.getState().activeSession!.exercises;
+    const firstId = before[0].id;
+
+    expect(before[1].id).not.toBe(firstId);
+
+    store.updateExerciseConfig(firstId, { restSeconds: 120 });
+
+    const after = useWorkoutSessionStore.getState().activeSession!.exercises;
+
+    expect(after[0].config).toEqual({
+      ...originalDefaults,
+      restSeconds: 120,
+    });
+    expect(after[1]).toEqual(before[1]);
+    expect(after[1].config).toEqual(originalDefaults);
+    expect(catalogExercise.defaultConfig).toEqual(originalDefaults);
+
+    // Previously returned state must retain its original data too.
+    expect(before[0].config).toEqual(originalDefaults);
+  });
+
+  test("keeps exercise configurations independent across sessions", () => {
+    const store = useWorkoutSessionStore.getState();
+    const catalogExercise = exercises.find(
+      (exercise) => exercise.id === "bench-press",
+    )!;
+    const originalDefaults = { ...catalogExercise.defaultConfig };
+
+    const firstSessionId = store.startWorkout()!;
+    store.addExercise(catalogExercise.id);
+
+    const firstExerciseId =
+      useWorkoutSessionStore.getState().activeSession!.exercises[0].id;
+
+    store.updateExerciseConfig(firstExerciseId, { restSeconds: 120 });
+
+    store.startWorkout();
+    store.addExercise(catalogExercise.id);
+
+    const secondSession = useWorkoutSessionStore.getState().activeSession!;
+
+    expect(secondSession.exercises[0].config).toEqual(originalDefaults);
+
+    expect(store.openWorkout(firstSessionId)).toBe(true);
+
+    const firstSession = useWorkoutSessionStore.getState().activeSession!;
+
+    expect(firstSession.exercises[0].config).toEqual({
+      ...originalDefaults,
+      restSeconds: 120,
+    });
+    expect(catalogExercise.defaultConfig).toEqual(originalDefaults);
   });
 });
