@@ -515,3 +515,140 @@ describe("workout exercise creation and independence", () => {
     expect(catalogExercise.defaultConfig).toEqual(originalDefaults);
   });
 });
+
+describe("workout set editing and independence", () => {
+  beforeEach(() => {
+    const store = useWorkoutSessionStore.getState();
+
+    store.startWorkout();
+    store.addExercise("bench-press");
+    store.addExercise("bench-press");
+  });
+
+  test("adds an empty set only to the selected exercise", () => {
+    const store = useWorkoutSessionStore.getState();
+    const before = store.activeSession!.exercises;
+    const originalSetCount = before[0].sets.length;
+    const existingIds = before.flatMap((exercise) =>
+      exercise.sets.map((set) => set.id),
+    );
+
+    store.addSet(before[0].id);
+
+    const after = useWorkoutSessionStore.getState().activeSession!.exercises;
+    const addedSet = after[0].sets[originalSetCount];
+
+    expect(after[0].sets).toHaveLength(originalSetCount + 1);
+    expect(after[0].sets.slice(0, originalSetCount)).toEqual(before[0].sets);
+    expect(addedSet).toEqual({
+      id: expect.any(String),
+      reps: null,
+      weightKg: null,
+      durationSeconds: null,
+    });
+    expect(existingIds).not.toContain(addedSet.id);
+    expect(after[1]).toEqual(before[1]);
+
+    expect(before[0].sets).toHaveLength(originalSetCount);
+  });
+
+  test("updates only the selected set and preserves unpatched fields", () => {
+    const store = useWorkoutSessionStore.getState();
+    const exercise = store.activeSession!.exercises[0];
+    const setId = exercise.sets[0].id;
+
+    store.updateSet(exercise.id, setId, {
+      reps: 8,
+      weightKg: 20,
+    });
+
+    const before = useWorkoutSessionStore.getState().activeSession!.exercises;
+
+    store.updateSet(exercise.id, setId, { reps: 10 });
+
+    const after = useWorkoutSessionStore.getState().activeSession!.exercises;
+
+    expect(after[0].sets[0]).toEqual({
+      id: setId,
+      reps: 10,
+      weightKg: 20,
+      durationSeconds: null,
+    });
+    expect(after[0].sets.slice(1)).toEqual(before[0].sets.slice(1));
+    expect(after[1]).toEqual(before[1]);
+
+    expect(before[0].sets[0]).toEqual({
+      id: setId,
+      reps: 8,
+      weightKg: 20,
+      durationSeconds: null,
+    });
+  });
+
+  test("allows clearing logged values back to null", () => {
+    const store = useWorkoutSessionStore.getState();
+    const exercise = store.activeSession!.exercises[0];
+    const setId = exercise.sets[0].id;
+
+    store.updateSet(exercise.id, setId, {
+      reps: 8,
+      weightKg: 20,
+    });
+    store.updateSet(exercise.id, setId, {
+      reps: null,
+      weightKg: null,
+    });
+
+    const updatedSet =
+      useWorkoutSessionStore.getState().activeSession!.exercises[0].sets[0];
+
+    expect(updatedSet).toEqual({
+      id: setId,
+      reps: null,
+      weightKg: null,
+      durationSeconds: null,
+    });
+  });
+
+  test("keeps logged sets independent across sessions", () => {
+    const store = useWorkoutSessionStore.getState();
+    const firstSessionId = store.activeSession!.id;
+    const firstExercise = store.activeSession!.exercises[0];
+
+    store.updateSet(firstExercise.id, firstExercise.sets[0].id, {
+      reps: 8,
+      weightKg: 20,
+    });
+
+    const secondSessionId = store.startWorkout()!;
+    store.addExercise("bench-press");
+
+    const secondExercise =
+      useWorkoutSessionStore.getState().activeSession!.exercises[0];
+
+    store.updateSet(secondExercise.id, secondExercise.sets[0].id, {
+      reps: 12,
+      weightKg: 30,
+    });
+
+    expect(store.openWorkout(firstSessionId)).toBe(true);
+    expect(
+      useWorkoutSessionStore.getState().activeSession!.exercises[0].sets[0],
+    ).toEqual({
+      id: firstExercise.sets[0].id,
+      reps: 8,
+      weightKg: 20,
+      durationSeconds: null,
+    });
+
+    expect(store.openWorkout(secondSessionId)).toBe(true);
+    expect(
+      useWorkoutSessionStore.getState().activeSession!.exercises[0].sets[0],
+    ).toEqual({
+      id: secondExercise.sets[0].id,
+      reps: 12,
+      weightKg: 30,
+      durationSeconds: null,
+    });
+  });
+});
