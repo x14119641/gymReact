@@ -148,3 +148,101 @@ describe("getWorkoutStatistics basics", () => {
     });
   });
 });
+
+describe("workout statistics date boundaries", () => {
+  test.each([
+    {
+      name: "an ordinary week",
+      referenceDate: new Date(2026, 10, 25, 12),
+      start: "2026-11-23",
+      end: "2026-11-29",
+      before: "2026-11-22",
+      after: "2026-11-30",
+    },
+    {
+      name: "a week crossing a month boundary",
+      referenceDate: new Date(2026, 4, 1, 12),
+      start: "2026-04-27",
+      end: "2026-05-03",
+      before: "2026-04-26",
+      after: "2026-05-04",
+    },
+    {
+      name: "a week crossing a year boundary",
+      referenceDate: new Date(2027, 0, 1, 12),
+      start: "2026-12-28",
+      end: "2027-01-03",
+      before: "2026-12-27",
+      after: "2027-01-04",
+    },
+    {
+      name: "Madrid's spring daylight-saving transition",
+      referenceDate: new Date(2026, 2, 29, 12),
+      start: "2026-03-23",
+      end: "2026-03-29",
+      before: "2026-03-22",
+      after: "2026-03-30",
+    },
+    {
+      name: "Madrid's autumn daylight-saving transition",
+      referenceDate: new Date(2026, 9, 25, 12),
+      start: "2026-10-19",
+      end: "2026-10-25",
+      before: "2026-10-18",
+      after: "2026-10-26",
+    },
+  ])(
+    "includes Monday through Sunday during $name",
+    ({ referenceDate, start, end, before, after }) => {
+      const sessions = [
+        createSession("before-week", {
+          workoutDate: before,
+          completedAt: "2026-11-24T13:00:00Z",
+        }),
+        createSession("monday", {
+          workoutDate: start,
+          completedAt: "2026-11-24T13:00:00Z",
+        }),
+        createSession("sunday", {
+          workoutDate: end,
+          completedAt: "2026-11-24T13:00:00Z",
+        }),
+        createSession("after-week", {
+          workoutDate: after,
+          completedAt: "2026-11-24T13:00:00Z",
+        }),
+      ];
+
+      expect(
+        getWorkoutStatistics(null, sessions, catalog, referenceDate),
+      ).toEqual({
+        weekStartISO: start,
+        weekEndISO: end,
+        trainingDaysThisWeek: 2,
+        completedWorkoutsThisWeek: 2,
+        loggedSetsThisWeek: 2,
+        totalCompletedWorkouts: 4,
+      });
+    },
+  );
+
+  test("assigns a workout to its workout date rather than its timestamps", () => {
+    const session = createSession("session-1", {
+      workoutDate: "2026-11-24",
+      startedAt: "2026-12-01T12:00:00Z",
+      completedAt: "2026-12-01T13:00:00Z",
+    });
+    const referenceDate = new Date(2026, 10, 25, 12);
+
+    expect(
+      getWorkoutStatistics(null, [session], catalog, referenceDate),
+    ).toEqual({
+      weekStartISO: "2026-11-23",
+      weekEndISO: "2026-11-29",
+      trainingDaysThisWeek: 1,
+      completedWorkoutsThisWeek: 1,
+      loggedSetsThisWeek: 1,
+      totalCompletedWorkouts: 1,
+    });
+  });
+});
