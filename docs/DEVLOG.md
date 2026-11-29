@@ -59,12 +59,19 @@
   20 Expo Doctor checks after the security updates.
 - ESLint reports no errors and the same three known warnings.
 - Manually tested the application again after the security updates.
-  Everything tested seems to work as expected.
+- Investigated two navigation transition glitches in dark mode.
+- Connected Expo Router's navigation theme to the custom app theme.
+- Resolved the white strip when closing the exercise details screen.
+- Identified an exposed root stack background during calendar
+  dismissal using a temporary colour-marker test.
+- Applied a dynamic theme background behind the root navigator.
+- Verified that the white flashes no longer appear.
+- TypeScript passes and ESLint reports no errors and the
+  same three known warnings.
 
 Next:
-- Investigate the two existing navigation glitches.
-- Merge the SDK 58 migration into development.
-- Continue with M3.1.
+- Merge the Expo SDK 58 migration into development.
+- Continue with M3.1, starting with automated testing.
 
 ## 2026-11-28
 
