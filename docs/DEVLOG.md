@@ -17,8 +17,25 @@
 - Noticed a white strip during some navigation transitions, particularly
   when closing the monthly calendar or the exercise screen.
   We will investigate this after reaching SDK 58.
+- Upgraded to SDK 57 and updated the related dependencies.
+- Continued experiencing stability and connectivity issues
+  with the Android emulator.
+- Recreated the virtual device using Android 15, but the
+  problems persisted.
+- Identified crashes in Android system applications and
+  connectivity services.
+- Updated Android Emulator from 36.2.12 to 37.3.10 and
+  Android SDK Platform-Tools from 36.0.0 to 37.0.3.
+- The emulator now runs much more smoothly, and GymReact
+  is working again without additional application changes.
+- Passed dependency compatibility, TypeScript and all
+  21 Expo Doctor checks.
+- ESLint reports no errors and the same three known warnings.
+- Manually tested the application on SDK 57.
+  Everything seems to work as expected.
+- The two previously identified navigation glitches remain.
 
-Next: upgrade to SDK 56 and repeat the verification process.
+Next: upgrade to SDK 58 and perform the final regression testing.
 
 ## 2026-11-28
 
