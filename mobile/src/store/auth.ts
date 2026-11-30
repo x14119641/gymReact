@@ -75,35 +75,62 @@ export const useAuth = create<AuthState>()(
         },
 
         loadMe: async () => {
-          const token = get().accessToken;
+          const { accessToken: token, sessionGeneration: generation } = get();
           if (!token) {
             set({ user: null });
             return;
           }
           try {
             const res = await loadMeApi();
+
+            if (get().sessionGeneration !== generation) return;
+
             set({ user: res.data });
           } catch (error: any) {
+            if (get().sessionGeneration !== generation) return;
             console.log("Error in loadME: ", error);
             set({ user: null, accessToken: null, refreshToken: null });
           }
         },
 
         doLogin: async (identifier, password) => {
-          const res = await loginApi(identifier, password);
-          console.log("LOGIN tokens:", {
-            access: !!res.data.access_token,
-            refresh: !!res.data.refresh_token,
-          });
-          await get().setTokens(res.data.access_token, res.data.refresh_token);
-          console.log("BRIDGE tokens:", {
-            access: !!authBridge.getAccessToken(),
-            refresh: !!authBridge.getRefreshToken(),
-          });
-          await get().loadMe();
+          get().clearSession();
+          const generation = get().sessionGeneration;
+
+          try {
+            const res = await loginApi(identifier, password);
+
+            if (get().sessionGeneration !== generation) return;
+
+            await get().setTokens(
+              res.data.access_token,
+              res.data.refresh_token,
+            );
+
+            if (get().sessionGeneration !== generation) return;
+
+            await get().loadMe();
+          } catch (error: unknown) {
+            if (get().sessionGeneration !== generation) return;
+
+            throw error;
+          }
         },
+
         doRegister: async (email, username, password) => {
-          await registerAPI(email, username, password);
+          get().clearSession();
+          const generation = get().sessionGeneration;
+
+          try {
+            await registerAPI(email, username, password);
+          } catch (error: unknown) {
+            if (get().sessionGeneration !== generation) return;
+
+            throw error;
+          }
+
+          if (get().sessionGeneration !== generation) return;
+
           await get().doLogin(email, password);
         },
 

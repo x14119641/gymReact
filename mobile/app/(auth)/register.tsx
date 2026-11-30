@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { View, TextInput, Button, Text, StyleSheet } from "react-native";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { useAuth } from "@/src/store/auth";
@@ -15,18 +15,23 @@ export default function Register() {
 
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const submissionId = useRef(0);
 
   async function onsubmit() {
     setLoading(true);
+    const currentSubmission = ++submissionId.current;
     setErr(null);
     try {
       await doRegister(email, username, password);
       // router.replace("/(auth)/onboarding");
     } catch (e: any) {
+      if (currentSubmission !== submissionId.current) return;
       console.log(e);
       setErr(getAPIErrorMessage(e));
     } finally {
-      setLoading(false);
+      if (currentSubmission === submissionId.current) {
+        setLoading(false);
+      }
     }
   }
 
@@ -83,7 +88,11 @@ export default function Register() {
         placeholderTextColor={t.colors.subtext}
       />
 
-      <Button title={loading ? "..." : "Register"} onPress={onsubmit} />
+      <Button
+        title={loading ? "..." : "Register"}
+        onPress={onsubmit}
+        disabled={loading}
+      />
 
       {err ? (
         <Text

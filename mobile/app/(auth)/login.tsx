@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { View, TextInput, Button, Text, StyleSheet } from "react-native";
 import { useRouter } from "expo-router";
 import { useTheme } from "@/src/theme/ThemeProvider";
@@ -14,6 +14,7 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const submissionId = useRef(0);
 
   async function onsubmit() {
     setErr(null);
@@ -27,15 +28,19 @@ export default function Login() {
     }
 
     setLoading(true);
+    const currentSubmission = ++submissionId.current;
 
     try {
       await doLogin(identifier, password);
       // router.replace("/(tabs)");
     } catch (e: any) {
+      if (currentSubmission !== submissionId.current) return;
       console.log(e);
       setErr(getAPIErrorMessage(e));
     } finally {
-      setLoading(false);
+      if (currentSubmission === submissionId.current) {
+        setLoading(false);
+      }
     }
   }
 
@@ -86,7 +91,11 @@ export default function Login() {
         placeholderTextColor={t.colors.subtext}
       />
 
-      <Button title={loading ? "..." : "Login"} onPress={onsubmit} disabled={loading} />
+      <Button
+        title={loading ? "..." : "Login"}
+        onPress={onsubmit}
+        disabled={loading}
+      />
       <Text
         style={{ color: t.colors.subtext, paddingTop: 8, textAlign: "center" }}
       >
