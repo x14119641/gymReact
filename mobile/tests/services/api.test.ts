@@ -542,3 +542,233 @@ describe("refresh session ownership", () => {
     },
   );
 });
+
+describe("refresh failure policy", () => {
+  test.each([
+    { name: "network failure", code: "ERR_NETWORK", status: undefined },
+    { name: "timeout", code: "ECONNABORTED", status: undefined },
+    { name: "timeout with ETIMEDOUT", code: "ETIMEDOUT", status: undefined },
+    { name: "server error", code: "ERR_BAD_RESPONSE", status: 500 },
+    { name: "service unavailable", code: "ERR_BAD_RESPONSE", status: 503 },
+    { name: "rate limit", code: "ERR_BAD_REQUEST", status: 429 },
+    { name: "bad request", code: "ERR_BAD_REQUEST", status: 400 },
+    { name: "forbidden", code: "ERR_BAD_REQUEST", status: 403 },
+    { name: "validation error", code: "ERR_BAD_REQUEST", status: 422 },
+  ])(
+    "$name preserves credentials, settles callers and allows later recovery",
+    async ({ name, code, status }) => {
+      expireInitialTokens();
+      const pending = queueRefresh();
+      const before = { ...tokens };
+      const config = { headers: new AxiosHeaders() };
+      const failure = new AxiosError(
+        name,
+        code,
+        config,
+        undefined,
+        status === undefined ? undefined : response(config, status),
+      );
+
+      const results = Promise.allSettled([
+        api.get("/users/me"),
+        api.get("/profile/me"),
+      ]);
+
+      await flushRequests();
+      pending.reject(failure);
+
+      const settled = await results;
+
+      expect(settled).toEqual([
+        { status: "rejected", reason: failure },
+        { status: "rejected", reason: failure },
+      ]);
+      expect(tokens).toEqual(before);
+      expect(logout).not.toHaveBeenCalled();
+      expect(setTokens).not.toHaveBeenCalled();
+      expect(adapter).toHaveBeenCalledTimes(2);
+      expect(axios.post).toHaveBeenCalledTimes(1);
+      expect(axios.post).toHaveBeenCalledWith(
+        expect.stringContaining("/auth/refresh"),
+        { refresh_token: "refresh-a" },
+        {
+          headers: { "Content-Type": "application/json" },
+          timeout: 15_000,
+        },
+      );
+
+      // A new request may try again; the failed requests did not loop.
+      jest
+        .mocked(axios.post)
+        .mockResolvedValueOnce(refreshResponse("recovered-a"));
+
+      await expect(api.get("/users/me")).resolves.toMatchObject({
+        status: 200,
+      });
+
+      expect(axios.post).toHaveBeenCalledTimes(2);
+      expect(adapter).toHaveBeenCalledTimes(4);
+      expect(setTokens).toHaveBeenCalledTimes(1);
+      expect(logout).not.toHaveBeenCalled();
+      expect(tokens).toEqual({
+        ...before,
+        access: "recovered-a",
+      });
+    },
+  );
+
+  test.each([
+    { name: "null body", data: null },
+    { name: "array body", data: [] },
+    { name: "string body", data: "invalid" },
+    { name: "missing access token", data: {} },
+    { name: "null access token", data: { access_token: null } },
+    { name: "numeric access token", data: { access_token: 123 } },
+    { name: "empty access token", data: { access_token: "" } },
+    { name: "blank access token", data: { access_token: "   " } },
+    {
+      name: "null refresh token",
+      data: { access_token: "new-a", refresh_token: null },
+    },
+    {
+      name: "numeric refresh token",
+      data: { access_token: "new-a", refresh_token: 123 },
+    },
+    {
+      name: "empty refresh token",
+      data: { access_token: "new-a", refresh_token: "" },
+    },
+    {
+      name: "blank refresh token",
+      data: { access_token: "new-a", refresh_token: "   " },
+    },
+  ])(
+    "$name rejects all callers without applying credentials",
+    async ({ data }) => {
+      expireInitialTokens();
+      const pending = queueRefresh();
+      const before = { ...tokens };
+
+      const results = Promise.allSettled([
+        api.get("/users/me"),
+        api.get("/profile/me"),
+      ]);
+
+      await flushRequests();
+      pending.resolve(response({ headers: new AxiosHeaders() }, 200, data));
+
+      const settled = await results;
+
+      expect(settled.map((result) => result.status)).toEqual([
+        "rejected",
+        "rejected",
+      ]);
+
+      for (const result of settled) {
+        if (result.status === "rejected") {
+          expect(result.reason).toEqual(new Error("Invalid refresh response"));
+        }
+      }
+
+      expect(tokens).toEqual(before);
+      expect(logout).not.toHaveBeenCalled();
+      expect(setTokens).not.toHaveBeenCalled();
+      expect(axios.post).toHaveBeenCalledTimes(1);
+      expect(adapter).toHaveBeenCalledTimes(2);
+
+      jest
+        .mocked(axios.post)
+        .mockResolvedValueOnce(refreshResponse("recovered-a"));
+
+      await expect(api.get("/users/me")).resolves.toMatchObject({
+        status: 200,
+      });
+
+      expect(axios.post).toHaveBeenCalledTimes(2);
+      expect(tokens).toEqual({ ...before, access: "recovered-a" });
+      expect(logout).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each(["not hydrated", "missing refresh token"] as const)(
+    "%s rejects without clearing the session",
+    async (condition) => {
+      tokens = {
+        ...tokens,
+        hydrated: condition !== "not hydrated",
+        refresh: condition === "missing refresh token" ? null : "refresh-a",
+      };
+      const before = { ...tokens };
+
+      adapter.mockImplementation(async (config) => {
+        throw unauthorized(config);
+      });
+
+      await expect(api.get("/users/me")).rejects.toThrow(
+        "No refresh token is available",
+      );
+
+      expect(tokens).toEqual(before);
+      expect(axios.post).not.toHaveBeenCalled();
+      expect(logout).not.toHaveBeenCalled();
+      expect(setTokens).not.toHaveBeenCalled();
+    },
+  );
+
+  test("accepts a valid replacement refresh token", async () => {
+    expireInitialTokens();
+    const before = { ...tokens };
+
+    jest.mocked(axios.post).mockResolvedValueOnce(
+      response({ headers: new AxiosHeaders() }, 200, {
+        access_token: "new-a",
+        refresh_token: "new-refresh-a",
+      }),
+    );
+
+    await expect(api.get("/users/me")).resolves.toMatchObject({
+      status: 200,
+    });
+
+    expect(tokens).toEqual({
+      ...before,
+      access: "new-a",
+      refresh: "new-refresh-a",
+    });
+    expect(setTokens).toHaveBeenCalledTimes(1);
+    expect(logout).not.toHaveBeenCalled();
+  });
+
+  test("a token-application error is not refresh credential rejection", async () => {
+    expireInitialTokens();
+    const before = { ...tokens };
+    const failure = unauthorized({ headers: new AxiosHeaders() });
+
+    jest.mocked(axios.post).mockResolvedValueOnce(refreshResponse("new-a"));
+    setTokens.mockImplementationOnce(() => {
+      throw failure;
+    });
+
+    await expect(api.get("/users/me")).rejects.toBe(failure);
+
+    expect(tokens).toEqual(before);
+    expect(logout).not.toHaveBeenCalled();
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(adapter).toHaveBeenCalledTimes(1);
+  });
+
+  test("a repeated resource 401 stops after one refresh and one retry", async () => {
+    adapter.mockImplementation(async (config) => {
+      throw unauthorized(config);
+    });
+    jest.mocked(axios.post).mockResolvedValueOnce(refreshResponse("new-a"));
+
+    await expect(api.get("/users/me")).rejects.toMatchObject({
+      response: { status: 401 },
+    });
+
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(adapter).toHaveBeenCalledTimes(2);
+    expect(logout).not.toHaveBeenCalled();
+  });
+});

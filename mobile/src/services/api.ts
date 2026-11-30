@@ -2,6 +2,7 @@ import axios, {
   AxiosError,
   CanceledError,
   create,
+  isAxiosError,
   type InternalAxiosRequestConfig,
 } from "axios";
 import { Platform } from "react-native";
@@ -16,6 +17,7 @@ type SessionRequestConfig = InternalAxiosRequestConfig & {
 const DEFAULT_BASE_URL =
   Platform.OS === "android" ? "http://10.0.2.2:8000" : "http://127.0.0.1:8000";
 // const API_URL = process.env.EXPO_BASE_URL ?? BASE_URL;
+const REFRESH_TIMEOUT_MS = 15_000;
 
 export const api = create({
   baseURL: DEFAULT_BASE_URL,
@@ -40,40 +42,70 @@ function assertRefreshOwner(generation: number) {
   }
 }
 
+function isRefreshResponse(value: unknown): value is RefreshResponse {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+
+  if (
+    !("access_token" in value) ||
+    typeof value.access_token !== "string" ||
+    value.access_token.trim().length === 0
+  ) {
+    return false;
+  }
+
+  return (
+    !("refresh_token" in value) ||
+    (typeof value.refresh_token === "string" &&
+      value.refresh_token.trim().length > 0)
+  );
+}
+
 async function refreshForSession(generation: number): Promise<string> {
+  assertRefreshOwner(generation);
+
+  const { refresh, hydrated } = getTokens();
+
+  if (!hydrated || !refresh) {
+    throw new Error("No refresh token is available");
+  }
+
+  let data: unknown;
+
   try {
-    assertRefreshOwner(generation);
-
-    const { refresh, hydrated } = getTokens();
-
-    if (!hydrated || !refresh) {
-      throw new Error("No refresh token is available");
-    }
-
-    const response = await axios.post<RefreshResponse>(
+    const response = await axios.post<unknown>(
       `${DEFAULT_BASE_URL}/auth/refresh`,
       { refresh_token: refresh },
-      { headers: { "Content-Type": "application/json" } },
+      {
+        headers: { "Content-Type": "application/json" },
+        timeout: REFRESH_TIMEOUT_MS,
+      },
     );
 
-    assertRefreshOwner(generation);
-
-    await runtimeSetTokens(
-      response.data.access_token,
-      response.data.refresh_token ?? null,
-    );
-
-    assertRefreshOwner(generation);
-
-    return response.data.access_token;
+    data = response.data;
   } catch (error: unknown) {
-    // A stale failure must never log out the replacement session.
+    // An obsolete refresh must never clear the replacement session.
     assertRefreshOwner(generation);
 
-    // Preserve the current failure policy until Batch 3.
-    await runtimeLogout();
+    if (isAxiosError(error) && error.response?.status === 401) {
+      await runtimeLogout();
+    }
+
     throw error;
   }
+
+  assertRefreshOwner(generation);
+
+  if (!isRefreshResponse(data)) {
+    throw new Error("Invalid refresh response");
+  }
+
+  await runtimeSetTokens(data.access_token, data.refresh_token ?? null);
+
+  assertRefreshOwner(generation);
+
+  return data.access_token;
 }
 
 function getSessionRefresh(generation: number): Promise<string> {
