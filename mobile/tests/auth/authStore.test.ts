@@ -844,3 +844,223 @@ describe("bootstrap session ownership", () => {
     expect(currentRun.onComplete).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("loadMe failure recovery", () => {
+  function userUnauthorized() {
+    const res = {
+      ...response({ detail: "Invalid token or expired" }),
+      status: 401,
+    };
+
+    return new AxiosError(
+      "Unauthorized",
+      "ERR_BAD_REQUEST",
+      res.config,
+      undefined,
+      res,
+    );
+  }
+
+  test.each([
+    {
+      name: "network failure",
+      failure: new AxiosError("Network error", "ERR_NETWORK"),
+    },
+    {
+      name: "timeout",
+      failure: new AxiosError("Request timed out", "ECONNABORTED"),
+    },
+    {
+      name: "server error",
+      failure: new AxiosError(
+        "Server error",
+        "ERR_BAD_RESPONSE",
+        undefined,
+        undefined,
+        { ...response({}), status: 500 },
+      ),
+    },
+    {
+      name: "forbidden response",
+      failure: new AxiosError(
+        "Forbidden",
+        "ERR_BAD_REQUEST",
+        undefined,
+        undefined,
+        { ...response({}), status: 403 },
+      ),
+    },
+    {
+      name: "malformed refresh response",
+      failure: new Error("Invalid refresh response"),
+    },
+    {
+      name: "final resource 401",
+      failure: userUnauthorized(),
+    },
+  ])(
+    "$name preserves all session data and allows a later user reload",
+    async ({ failure }) => {
+      await seedSession();
+
+      const beforeAuth = useAuth.getState();
+      const beforeProfile = userProfileRecord.getState();
+      const beforeWorkouts = useWorkoutSessionStore.getState();
+
+      jest.mocked(loadMeApi).mockRejectedValueOnce(failure);
+
+      await expect(useAuth.getState().loadMe()).rejects.toBe(failure);
+
+      expect(useAuth.getState()).toEqual(beforeAuth);
+      expect(userProfileRecord.getState()).toEqual(beforeProfile);
+      expect(useWorkoutSessionStore.getState()).toEqual(beforeWorkouts);
+      expect(authBridge.getAccessToken()).toBe(beforeAuth.accessToken);
+      expect(authBridge.getRefreshToken()).toBe(beforeAuth.refreshToken);
+      expect(loadMeApi).toHaveBeenCalledTimes(1);
+
+      const updatedUser = { ...userA, username: "updated-account-a" };
+      jest.mocked(loadMeApi).mockResolvedValueOnce(response(updatedUser));
+
+      await useAuth.getState().loadMe();
+
+      expect(loadMeApi).toHaveBeenCalledTimes(2);
+      expect(useAuth.getState()).toEqual({
+        ...beforeAuth,
+        user: updatedUser,
+      });
+      expect(userProfileRecord.getState()).toEqual(beforeProfile);
+      expect(useWorkoutSessionStore.getState()).toEqual(beforeWorkouts);
+      expect(authBridge.getAccessToken()).toBe(beforeAuth.accessToken);
+      expect(authBridge.getRefreshToken()).toBe(beforeAuth.refreshToken);
+    },
+  );
+
+  test("missing access token does not discard cached session data", async () => {
+    await seedSession();
+    await useAuth.getState().setAccessToken(null);
+
+    const beforeAuth = useAuth.getState();
+    const beforeProfile = userProfileRecord.getState();
+    const beforeWorkouts = useWorkoutSessionStore.getState();
+
+    await useAuth.getState().loadMe();
+
+    expect(loadMeApi).not.toHaveBeenCalled();
+    expect(useAuth.getState()).toEqual(beforeAuth);
+    expect(userProfileRecord.getState()).toEqual(beforeProfile);
+    expect(useWorkoutSessionStore.getState()).toEqual(beforeWorkouts);
+    expect(authBridge.getAccessToken()).toBeNull();
+    expect(authBridge.getRefreshToken()).toBe(beforeAuth.refreshToken);
+  });
+
+  test("concurrent final resource 401s reject without changing session state", async () => {
+    await seedSession();
+
+    const beforeAuth = useAuth.getState();
+    const beforeProfile = userProfileRecord.getState();
+    const beforeWorkouts = useWorkoutSessionStore.getState();
+    const failure = userUnauthorized();
+
+    // Models errors reaching the store after API recovery is exhausted.
+    jest.mocked(loadMeApi).mockRejectedValue(failure);
+
+    const results = await Promise.allSettled([
+      useAuth.getState().loadMe(),
+      useAuth.getState().loadMe(),
+    ]);
+
+    expect(results).toEqual([
+      { status: "rejected", reason: failure },
+      { status: "rejected", reason: failure },
+    ]);
+    expect(loadMeApi).toHaveBeenCalledTimes(2);
+    expect(useAuth.getState()).toEqual(beforeAuth);
+    expect(userProfileRecord.getState()).toEqual(beforeProfile);
+    expect(useWorkoutSessionStore.getState()).toEqual(beforeWorkouts);
+    expect(authBridge.getAccessToken()).toBe(beforeAuth.accessToken);
+    expect(authBridge.getRefreshToken()).toBe(beforeAuth.refreshToken);
+  });
+
+  test("does not clean up again if refresh already ended the session", async () => {
+    await seedSession();
+    const pending = deferred<Awaited<ReturnType<typeof loadMeApi>>>();
+    jest.mocked(loadMeApi).mockReturnValueOnce(pending.promise);
+
+    const operation = useAuth.getState().loadMe();
+
+    // Models centralized logout performed by the refresh layer.
+    await useAuth.getState().logout();
+    const generation = useAuth.getState().sessionGeneration;
+
+    pending.reject(
+      new AxiosError(
+        "Invalid refresh token",
+        "ERR_BAD_REQUEST",
+        undefined,
+        undefined,
+        { ...response({}), status: 401 },
+      ),
+    );
+
+    await expect(operation).resolves.toBeUndefined();
+    expectSessionCleared();
+    expect(useAuth.getState().sessionGeneration).toBe(generation);
+  });
+
+  test("an obsolete resource 401 is ignored after account replacement", async () => {
+    await seedSession();
+    const pending = deferred<Awaited<ReturnType<typeof loadMeApi>>>();
+    jest.mocked(loadMeApi).mockReturnValueOnce(pending.promise);
+
+    const operation = useAuth.getState().loadMe();
+
+    await loginAsB();
+
+    const currentAuth = useAuth.getState();
+    const currentProfile = userProfileRecord.getState();
+    const currentWorkouts = useWorkoutSessionStore.getState();
+
+    pending.reject(userUnauthorized());
+
+    await expect(operation).resolves.toBeUndefined();
+    expect(useAuth.getState()).toEqual(currentAuth);
+    expect(userProfileRecord.getState()).toEqual(currentProfile);
+    expect(useWorkoutSessionStore.getState()).toEqual(currentWorkouts);
+    expect(authBridge.getAccessToken()).toBe(currentAuth.accessToken);
+    expect(authBridge.getRefreshToken()).toBe(currentAuth.refreshToken);
+  });
+
+  test("login reports a user-loading failure while retaining issued credentials", async () => {
+    const generation = useAuth.getState().sessionGeneration;
+    const failure = new AxiosError("Network error", "ERR_NETWORK");
+
+    jest.mocked(loginApi).mockResolvedValueOnce(
+      response({
+        access_token: "access-a",
+        refresh_token: "refresh-a",
+      }),
+    );
+    jest.mocked(loadMeApi).mockRejectedValueOnce(failure);
+
+    await expect(
+      useAuth.getState().doLogin("account-a", "password"),
+    ).rejects.toBe(failure);
+
+    expect(useAuth.getState()).toMatchObject({
+      accessToken: "access-a",
+      refreshToken: "refresh-a",
+      user: null,
+      sessionGeneration: generation + 1,
+    });
+    expect(authBridge.getAccessToken()).toBe("access-a");
+    expect(authBridge.getRefreshToken()).toBe("refresh-a");
+
+    jest.mocked(loadMeApi).mockResolvedValueOnce(response(userA));
+
+    await useAuth.getState().loadMe();
+
+    expect(useAuth.getState().user).toEqual(userA);
+    expect(loginApi).toHaveBeenCalledTimes(1);
+    expect(useAuth.getState().sessionGeneration).toBe(generation + 1);
+  });
+});

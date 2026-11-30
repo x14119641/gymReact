@@ -76,21 +76,22 @@ export const useAuth = create<AuthState>()(
 
         loadMe: async () => {
           const { accessToken: token, sessionGeneration: generation } = get();
-          if (!token) {
-            set({ user: null });
-            return;
-          }
+
+          if (!token) return;
+
+          let res: Awaited<ReturnType<typeof loadMeApi>>;
+
           try {
-            const res = await loadMeApi();
-
+            res = await loadMeApi();
+          } catch (error: unknown) {
             if (get().sessionGeneration !== generation) return;
 
-            set({ user: res.data });
-          } catch (error: any) {
-            if (get().sessionGeneration !== generation) return;
-            console.log("Error in loadME: ", error);
-            set({ user: null, accessToken: null, refreshToken: null });
+            throw error;
           }
+
+          if (get().sessionGeneration !== generation) return;
+
+          set({ user: res.data });
         },
 
         doLogin: async (identifier, password) => {
