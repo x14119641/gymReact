@@ -1,13 +1,23 @@
-import axios, { AxiosError, AxiosRequestConfig } from "axios";
+import axios, {
+  AxiosError,
+  CanceledError,
+  create,
+  type InternalAxiosRequestConfig,
+} from "axios";
 import { Platform } from "react-native";
 // import { authBridge } from "./authBridge";
 import { getTokens, runtimeLogout, runtimeSetTokens } from "./authRuntime";
+
+type SessionRequestConfig = InternalAxiosRequestConfig & {
+  _retry?: boolean;
+  _sessionGeneration?: number;
+};
 
 const DEFAULT_BASE_URL =
   Platform.OS === "android" ? "http://10.0.2.2:8000" : "http://127.0.0.1:8000";
 // const API_URL = process.env.EXPO_BASE_URL ?? BASE_URL;
 
-export const api = axios.create({
+export const api = create({
   baseURL: DEFAULT_BASE_URL,
   withCredentials: false,
 });
@@ -31,24 +41,65 @@ function failQueue(err: any) {
 }
 
 // Request Interceptor: add token automatically
-api.interceptors.request.use((config) => {
-  // const token = authBridge.getAccessToken();
-  const { access, hydrated } = getTokens();
-  console.log("->", config.method?.toUpperCase(), config.url);
+api.interceptors.request.use(
+  (config) => {
+    const request = config as SessionRequestConfig;
+    const { access, hydrated, sessionGeneration } = getTokens();
 
-  if (access && hydrated) {
-    config.headers = config.headers ?? {};
-    (config.headers as any).Authorization = `Bearer ${access}`;
-    console.log("Attaching Bearer", access.slice(0, 12));
-  }
-  return config;
-});
+    // Preserve the original owner when Axios retries this request.
+    request._sessionGeneration ??= sessionGeneration;
+
+    if (request._sessionGeneration !== sessionGeneration) {
+      throw new CanceledError(
+        "Request belongs to an obsolete session",
+        request,
+      );
+    }
+
+    if (access && hydrated) {
+      request.headers.set("Authorization", `Bearer ${access}`);
+    } else {
+      request.headers.delete("Authorization");
+    }
+
+    return request;
+  },
+  (error: unknown) => {
+    throw error;
+  },
+  { synchronous: true },
+);
 
 // Request interceptor: Handle  / refresh token logic
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const request = response.config as SessionRequestConfig;
+
+    if (
+      request._sessionGeneration !== getTokens().sessionGeneration
+    ) {
+      throw new CanceledError(
+        "Response belongs to an obsolete session",
+        request,
+      );
+    }
+
+    return response;
+  },
   async (error: AxiosError) => {
-    const original = error.config as AxiosRequestConfig & { _retry?: boolean };
+    const original = error.config as SessionRequestConfig | undefined;
+
+    if (!original) throw error;
+
+    if (
+      original._sessionGeneration !== getTokens().sessionGeneration
+    ) {
+      throw new CanceledError(
+        "Response belongs to an obsolete session",
+        original,
+      );
+    }
+
     const status = error.response?.status;
 
     console.log("[api] interceptor caught an error:", {
@@ -96,7 +147,7 @@ api.interceptors.response.use(
       const r = await axios.post(
         `${DEFAULT_BASE_URL}/auth/refresh`,
         { refresh_token: refresh },
-        { headers: { "Content-Type": "application/json" } }
+        { headers: { "Content-Type": "application/json" } },
       );
 
       const data = r.data as any;
@@ -116,7 +167,7 @@ api.interceptors.response.use(
       if (isRefreshing) {
         console.log("[api] refresh already in progress -> waiting");
         const newToken = await new Promise<string>((resolve, reject) =>
-          subscribe(resolve, reject)
+          subscribe(resolve, reject),
         );
 
         original.headers = original.headers ?? {};
@@ -140,5 +191,5 @@ api.interceptors.response.use(
       await runtimeLogout();
       throw error;
     }
-  }
+  },
 );
