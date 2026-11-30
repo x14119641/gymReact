@@ -32,18 +32,19 @@ Development should be incremental, preserving existing functionality and avoidin
 - Centralized session cleanup and immediate local logout.
 - Session ownership protection across authentication and API requests.
 - Authentication and API regression tests.
+- Session preservation during temporary authentication and backend failures.
+- Shared refresh response validation, timeout and concurrent refresh handling.
   
 ### Current limitations
 
 - Workout sessions are still stored in memory and disappear when the application restarts.
-- Authentication recovery and offline support remain incomplete.
 - Architectural improvements identified during the frontend review remain pending.
 - Authentication initialization and account lifecycle need further improvements.
 - Workout duration and duration-based exercise logging are not fully implemented.
 - Workout Overview, exercise history and saved routines remain pending.
 - Workout data is not yet connected to the backend.
 - Some final Android verification cases remain pending.
-  
+- Credentials survive temporary authentication failures, but automatic startup recovery and offline navigation remain pending for Batch 5. 
 
 ---
 
@@ -254,7 +255,8 @@ Authentication reliability improvements underway.
 - [x] Document how to run the frontend tests.
 - [x] Configure frontend CI with GitHub Actions.
 - [x] Add initial authentication and API regression tests.
-- [ ] Complete authentication recovery and storage regression tests.
+- [x] Add refresh and temporary failure recovery regression tests.
+- [ ] Complete credential storage regression tests.
 
 
 ### Targeted improvements
@@ -279,14 +281,21 @@ Authentication reliability improvements underway.
   - [x] API request ownership.
   - [x] Concurrent refresh ownership.
   - [x] Bootstrap ownership.
-- [ ] Batch 3 — Refresh reliability and temporary failure recovery.
+- [x] Batch 3 — Refresh reliability and temporary failure recovery.
+  - [x] 3A — Refresh failure policy, validation, timeout and concurrent recovery.
+  - [x] 3B — Reuse newer access tokens for delayed 401 responses.
+  - [x] 3C — Preserve state and propagate current-session loadMe() errors.
+  - [x] 3D — Share refresh validation and preserve sessions during startup failures.
+  - [x] Add focused regression tests and preserve session ownership guarantees.
+  - [x] Manually verify outage recovery, session restoration and logout.
+  - [x] Complete full-suite and static verification.
 - [ ] Batch 4 — Credential storage reliability.
 - [ ] Batch 5 — Bootstrap and authentication navigation.
 - [ ] Batch 6 — Backend token security.
 - [ ] Batch 7 — Integrated authentication verification.
 
 Pending manual verification:
-- Restore a session with an expired refresh token.
+- Verify that an expired refresh token ends the session when refresh is attempted.
   
 ### Development approach
 
@@ -532,11 +541,12 @@ A Routine is a reusable workout definition. A Workout Session is a record of an 
 
 **M3.1 — Frontend Review and Testing**
 
-The core workout functionality, automated tests and frontend CI are now in place. Authentication session cleanup and ownership protection are complete.
+The core workout functionality, automated tests and frontend CI are in place.
+Authentication Batches 1–3 are complete and verified.
 
 ### Development order
 
-1. Complete authentication reliability improvements (Batches 3–7).
+1. Complete authentication reliability improvements (Batches 4–7).
 2. Complete targeted architectural improvements.
 3. Review persistence requirements and remaining verification checks.
 4. M4 — Local Persistence.

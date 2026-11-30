@@ -13,10 +13,24 @@
 - Resolved the root layout ESLint warning. Two existing
   calendar warnings remain.
 - Manually verified login, logout, session restoration and onboarding.
-
+- Completed Batch 3 — Refresh reliability and temporary failure recovery.
+  - Preserved sessions during temporary network and backend failures.
+  - Added shared refresh response validation and a 15-second timeout.
+  - Improved concurrent refresh recovery and delayed 401 handling.
+  - Updated loadMe() and bootstrap to preserve sessions on recoverable errors.
+  - Limited automatic credential-based logout to refresh credential rejection.
+- Preserved session ownership and bootstrap cancellation guarantees.
+- Expanded authentication and API regression coverage from 51 to 104 tests.
+- Passed full frontend tests and static checks.
+- Manually verified backend outages, session restoration and explicit logout.
+- Confirmed that workouts remain in memory until M4.
+  
 Pending:
 - Manual verification with an expired refresh token.
-- Improve authentication recovery and offline support.
+- Credential storage reliability (Batch 4).
+- Automatic startup recovery and authentication navigation (Batch 5).
+- Backend token security (Batch 6).
+- Integrated authentication verification (Batch 7).
   
 ## 2026-11-29
 
