@@ -1,4 +1,4 @@
-import axios, {
+import {
   AxiosError,
   CanceledError,
   create,
@@ -8,6 +8,7 @@ import axios, {
 import { Platform } from "react-native";
 // import { authBridge } from "./authBridge";
 import { getTokens, runtimeLogout, runtimeSetTokens } from "./authRuntime";
+import { requestTokenRefresh, type RefreshResponse } from "./authRefresh";
 
 type SessionRequestConfig = InternalAxiosRequestConfig & {
   _retry?: boolean;
@@ -17,17 +18,11 @@ type SessionRequestConfig = InternalAxiosRequestConfig & {
 const DEFAULT_BASE_URL =
   Platform.OS === "android" ? "http://10.0.2.2:8000" : "http://127.0.0.1:8000";
 // const API_URL = process.env.EXPO_BASE_URL ?? BASE_URL;
-const REFRESH_TIMEOUT_MS = 15_000;
 
 export const api = create({
   baseURL: DEFAULT_BASE_URL,
   withCredentials: false,
 });
-
-type RefreshResponse = {
-  access_token: string;
-  refresh_token?: string;
-};
 
 type RefreshOperation = {
   generation: number;
@@ -42,26 +37,6 @@ function assertRefreshOwner(generation: number) {
   }
 }
 
-function isRefreshResponse(value: unknown): value is RefreshResponse {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
-  }
-
-  if (
-    !("access_token" in value) ||
-    typeof value.access_token !== "string" ||
-    value.access_token.trim().length === 0
-  ) {
-    return false;
-  }
-
-  return (
-    !("refresh_token" in value) ||
-    (typeof value.refresh_token === "string" &&
-      value.refresh_token.trim().length > 0)
-  );
-}
-
 async function refreshForSession(generation: number): Promise<string> {
   assertRefreshOwner(generation);
 
@@ -71,19 +46,10 @@ async function refreshForSession(generation: number): Promise<string> {
     throw new Error("No refresh token is available");
   }
 
-  let data: unknown;
+  let refreshedTokens: RefreshResponse;
 
   try {
-    const response = await axios.post<unknown>(
-      `${DEFAULT_BASE_URL}/auth/refresh`,
-      { refresh_token: refresh },
-      {
-        headers: { "Content-Type": "application/json" },
-        timeout: REFRESH_TIMEOUT_MS,
-      },
-    );
-
-    data = response.data;
+    refreshedTokens = await requestTokenRefresh(DEFAULT_BASE_URL, refresh);
   } catch (error: unknown) {
     // An obsolete refresh must never clear the replacement session.
     assertRefreshOwner(generation);
@@ -97,15 +63,14 @@ async function refreshForSession(generation: number): Promise<string> {
 
   assertRefreshOwner(generation);
 
-  if (!isRefreshResponse(data)) {
-    throw new Error("Invalid refresh response");
-  }
-
-  await runtimeSetTokens(data.access_token, data.refresh_token ?? null);
+  await runtimeSetTokens(
+    refreshedTokens.access_token,
+    refreshedTokens.refresh_token ?? null,
+  );
 
   assertRefreshOwner(generation);
 
-  return data.access_token;
+  return refreshedTokens.access_token;
 }
 
 function getSessionRefresh(generation: number): Promise<string> {
