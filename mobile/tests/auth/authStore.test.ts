@@ -19,6 +19,9 @@ import {
 } from "@/src/services/auth";
 import { AxiosHeaders, type AxiosResponse } from "axios";
 import { authBridge } from "@/src/services/authBridge";
+import { loadMyProfile, submitOnboarding } from "@/src/services/profile";
+import { setAuthRuntime } from "@/src/services/authRuntime";
+import type { OnboardingAnswers } from "@/src/features/onboarding/model/types";
 
 jest.mock("expo-secure-store", () => ({
   getItemAsync: jest.fn(async () => null),
@@ -39,9 +42,29 @@ jest.mock("@/src/services/auth", () => ({
 
 jest.mock("@/src/services/profile", () => ({
   loadMyProfile: jest.fn(),
+  submitOnboarding: jest.fn(),
 }));
 
 beforeAll(async () => {
+  setAuthRuntime({
+    getTokens: () => {
+      const state = useAuth.getState();
+      return {
+        access: state.accessToken,
+        refresh: state.refreshToken,
+        hydrated: state.hydrated,
+        sessionGeneration: state.sessionGeneration,
+      };
+    },
+    logout: () => useAuth.getState().logout(),
+    setTokens: (access, refresh) => {
+      const state = useAuth.getState();
+      return refresh
+        ? state.setTokens(access, refresh)
+        : state.setAccessToken(access);
+    },
+  });
+
   // Let automatic hydratation finish before resetting state for tests
   if (useAuth.persist.hasHydrated()) return;
 
@@ -58,6 +81,8 @@ beforeEach(() => {
   jest.mocked(loginApi).mockReset();
   jest.mocked(registerApi).mockReset();
   jest.mocked(loadMeApi).mockReset();
+  jest.mocked(loadMyProfile).mockReset();
+  jest.mocked(submitOnboarding).mockReset();
 
   useAuth.setState({ ...useAuth.getInitialState(), hydrated: true }, true);
   userProfileRecord.setState(userProfileRecord.getInitialState(), true);
@@ -429,4 +454,190 @@ describe("authentication session ownership", () => {
       expectSessionCleared();
     },
   );
+
+  describe("profile session ownership", () => {
+    test.each([
+      ["logout", "success"],
+      ["logout", "missing"],
+      ["logout", "failure"],
+      ["replacement", "success"],
+      ["replacement", "missing"],
+      ["replacement", "failure"],
+    ] as const)(
+      "ignores an old profile %s / %s result",
+      async (transition, outcome) => {
+        await seedSession();
+        const oldProfile = userProfileRecord.getState().profile;
+
+        const pending = deferred<Awaited<ReturnType<typeof loadMyProfile>>>();
+        jest.mocked(loadMyProfile).mockReturnValueOnce(pending.promise);
+
+        const oldLoad = userProfileRecord.getState().loadProfileMe();
+
+        if (transition === "logout") {
+          await useAuth.getState().logout();
+        } else {
+          await loginAsB();
+
+          // Give the replacement account a distinct profile.
+          userProfileRecord.setState({
+            status: "ready",
+            profile: {
+              ...oldProfile!,
+              goal: "mobility",
+            },
+            error: null,
+          });
+        }
+
+        const currentAuth = useAuth.getState();
+        const currentProfile = userProfileRecord.getState();
+
+        if (outcome === "failure") {
+          pending.reject(new Error("Old profile request failed"));
+        } else {
+          pending.resolve(outcome === "missing" ? null : oldProfile);
+        }
+
+        await expect(oldLoad).resolves.toBeUndefined();
+
+        expect(useAuth.getState()).toEqual(currentAuth);
+        expect(userProfileRecord.getState()).toEqual(currentProfile);
+      },
+    );
+
+    test("reports a current profile failure without clearing authentication", async () => {
+      await seedSession();
+      const currentAuth = useAuth.getState();
+      const failure = new Error("Profile unavailable");
+
+      jest.mocked(loadMyProfile).mockRejectedValueOnce(failure);
+
+      await expect(userProfileRecord.getState().loadProfileMe()).rejects.toBe(
+        failure,
+      );
+
+      expect(userProfileRecord.getState()).toMatchObject({
+        status: "error",
+        error: "Profile unavailable",
+      });
+      expect(useAuth.getState()).toEqual(currentAuth);
+    });
+  });
+
+  const onboardingAnswers: OnboardingAnswers = {
+    goal: "strength",
+    daysPerWeek: "3",
+    experienceLevel: "beginner",
+    equipmentAccess: ["gym"],
+    sessionLength: "60",
+    injuries: [],
+    sportsBackground: [],
+  };
+
+  describe("onboarding session ownership", () => {
+    test.each(["success", "failure"] as const)(
+      "ignores stale onboarding submission %s without loading another profile",
+      async (outcome) => {
+        await seedSession();
+
+        const pending =
+          deferred<Awaited<ReturnType<typeof submitOnboarding>>>();
+        jest.mocked(submitOnboarding).mockReturnValueOnce(pending.promise);
+
+        const completion = userProfileRecord
+          .getState()
+          .completeOnboarding(onboardingAnswers);
+
+        await loginAsB();
+        const currentAuth = useAuth.getState();
+        const currentProfile = userProfileRecord.getState();
+
+        if (outcome === "success") {
+          pending.resolve({});
+        } else {
+          pending.reject(new Error("Old onboarding failed"));
+        }
+
+        await expect(completion).resolves.toBeUndefined();
+
+        expect(loadMyProfile).not.toHaveBeenCalled();
+        expect(useAuth.getState()).toEqual(currentAuth);
+        expect(userProfileRecord.getState()).toEqual(currentProfile);
+      },
+    );
+
+    test("ignores a follow-up profile failure after logout", async () => {
+      await seedSession();
+
+      const started = deferred<void>();
+      const pending = deferred<Awaited<ReturnType<typeof loadMyProfile>>>();
+
+      jest.mocked(submitOnboarding).mockResolvedValueOnce({});
+      jest.mocked(loadMyProfile).mockImplementationOnce(() => {
+        started.resolve(undefined);
+        return pending.promise;
+      });
+
+      const completion = userProfileRecord
+        .getState()
+        .completeOnboarding(onboardingAnswers);
+
+      // Wait until submission has finished and profile loading has begun.
+      await started.promise;
+      await useAuth.getState().logout();
+
+      pending.reject(new Error("Old follow-up failed"));
+
+      await expect(completion).resolves.toBeUndefined();
+      expectSessionCleared();
+    });
+
+    test("current onboarding submits answers and loads the profile", async () => {
+      await seedSession();
+      const profile = userProfileRecord.getState().profile;
+      const generation = useAuth.getState().sessionGeneration;
+      userProfileRecord.getState().clearProfile();
+
+      jest.mocked(submitOnboarding).mockResolvedValueOnce({});
+      jest.mocked(loadMyProfile).mockResolvedValueOnce(profile);
+
+      await userProfileRecord.getState().completeOnboarding(onboardingAnswers);
+
+      expect(submitOnboarding).toHaveBeenCalledWith(onboardingAnswers);
+      expect(loadMyProfile).toHaveBeenCalledTimes(1);
+      expect(userProfileRecord.getState()).toMatchObject({
+        status: "ready",
+        profile,
+        error: null,
+      });
+      expect(useAuth.getState().sessionGeneration).toBe(generation);
+    });
+
+    test.each(["submission", "profile"] as const)(
+      "propagates a current onboarding %s failure",
+      async (stage) => {
+        await seedSession();
+        const currentAuth = useAuth.getState();
+        const failure = new Error("Onboarding unavailable");
+
+        if (stage === "submission") {
+          jest.mocked(submitOnboarding).mockRejectedValueOnce(failure);
+        } else {
+          jest.mocked(submitOnboarding).mockResolvedValueOnce({});
+          jest.mocked(loadMyProfile).mockRejectedValueOnce(failure);
+        }
+
+        await expect(
+          userProfileRecord.getState().completeOnboarding(onboardingAnswers),
+        ).rejects.toBe(failure);
+
+        expect(useAuth.getState()).toEqual(currentAuth);
+
+        if (stage === "submission") {
+          expect(loadMyProfile).not.toHaveBeenCalled();
+        }
+      },
+    );
+  });
 });

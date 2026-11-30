@@ -22,6 +22,7 @@ setAuthRuntime({
       access: s.accessToken,
       refresh: s.refreshToken,
       hydrated: s.hydrated,
+      sessionGeneration: s.sessionGeneration,
     };
   },
   logout: () => useAuth.getState().logout(),
