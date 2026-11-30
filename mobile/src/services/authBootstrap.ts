@@ -1,22 +1,16 @@
-import axios from "axios";
+import { isAxiosError } from "axios";
+import { requestTokenRefresh, type RefreshResponse } from "./authRefresh";
 import { Platform } from "react-native";
 import { useAuth } from "@/src/store/auth";
 import { userProfileRecord } from "@/src/store/profile";
 
 const DEFAULT_BASE_URL =
-  Platform.OS === "android"
-    ? "http://10.0.2.2:8000"
-    : "http://127.0.0.1:8000";
+  Platform.OS === "android" ? "http://10.0.2.2:8000" : "http://127.0.0.1:8000";
 
 type BootstrapOptions = {
   generation: number;
   isCancelled: () => boolean;
   onComplete: () => void;
-};
-
-type RefreshResponse = {
-  access_token: string;
-  refresh_token?: string;
 };
 
 export async function bootstrapAuth({
@@ -25,8 +19,7 @@ export async function bootstrapAuth({
   onComplete,
 }: BootstrapOptions): Promise<void> {
   const isCurrent = () =>
-    !isCancelled() &&
-    useAuth.getState().sessionGeneration === generation;
+    !isCancelled() && useAuth.getState().sessionGeneration === generation;
 
   if (!isCurrent()) return;
 
@@ -34,22 +27,31 @@ export async function bootstrapAuth({
     const { accessToken, refreshToken } = useAuth.getState();
 
     if (!accessToken && refreshToken) {
-      const response = await axios.post<RefreshResponse>(
-        `${DEFAULT_BASE_URL}/auth/refresh`,
-        { refresh_token: refreshToken },
-        { headers: { "Content-Type": "application/json" } },
-      );
+      let refreshedTokens: RefreshResponse;
+
+      try {
+        refreshedTokens = await requestTokenRefresh(
+          DEFAULT_BASE_URL,
+          refreshToken,
+        );
+      } catch (error: unknown) {
+        if (!isCurrent()) return;
+
+        if (isAxiosError(error) && error.response?.status === 401) {
+          await useAuth.getState().logout();
+        }
+
+        return;
+      }
 
       if (!isCurrent()) return;
 
-      const newAccess = response.data.access_token;
-      const newRefresh = response.data.refresh_token ?? refreshToken;
-
-      if (!newAccess) {
-        throw new Error("No access_token in refresh response");
-      }
-
-      await useAuth.getState().setTokens(newAccess, newRefresh);
+      await useAuth
+        .getState()
+        .setTokens(
+          refreshedTokens.access_token,
+          refreshedTokens.refresh_token ?? refreshToken,
+        );
 
       if (!isCurrent()) return;
     }
@@ -72,8 +74,8 @@ export async function bootstrapAuth({
   } catch {
     if (!isCurrent()) return;
 
-    // Preserve the current startup failure policy until Batch 3.
-    await useAuth.getState().logout();
+    // End this attempt without clearing the session.
+    // User/profile failures are not refresh credential rejection.
   } finally {
     if (isCurrent()) {
       onComplete();

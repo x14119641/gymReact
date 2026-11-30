@@ -1064,3 +1064,246 @@ describe("loadMe failure recovery", () => {
     expect(useAuth.getState().sessionGeneration).toBe(generation + 1);
   });
 });
+
+describe("bootstrap failure recovery", () => {
+  function httpFailure(status: number) {
+    const res = {
+      ...response({ detail: `HTTP ${status}` }),
+      status,
+    };
+
+    return new AxiosError(
+      `HTTP ${status}`,
+      status >= 500 ? "ERR_BAD_RESPONSE" : "ERR_BAD_REQUEST",
+      res.config,
+      undefined,
+      res,
+    );
+  }
+
+  test.each([
+    {
+      name: "network failure",
+      failure: new AxiosError("Network error", "ERR_NETWORK"),
+    },
+    {
+      name: "timeout",
+      failure: new AxiosError("Request timed out", "ECONNABORTED"),
+    },
+    { name: "server error", failure: httpFailure(500) },
+    { name: "service unavailable", failure: httpFailure(503) },
+    { name: "forbidden response", failure: httpFailure(403) },
+  ])(
+    "startup refresh $name preserves state and allows a later attempt",
+    async ({ failure }) => {
+      await seedSession();
+      await useAuth.getState().setAccessToken(null);
+
+      const beforeAuth = useAuth.getState();
+      const beforeProfile = userProfileRecord.getState();
+      const beforeWorkouts = useWorkoutSessionStore.getState();
+
+      jest.mocked(axios.post).mockRejectedValueOnce(failure);
+
+      const first = beginBootstrap();
+      await first.completion;
+
+      expect(first.onComplete).toHaveBeenCalledTimes(1);
+      expect(useAuth.getState()).toEqual(beforeAuth);
+      expect(userProfileRecord.getState()).toEqual(beforeProfile);
+      expect(useWorkoutSessionStore.getState()).toEqual(beforeWorkouts);
+      expect(authBridge.getAccessToken()).toBeNull();
+      expect(authBridge.getRefreshToken()).toBe(beforeAuth.refreshToken);
+      expect(loadMeApi).not.toHaveBeenCalled();
+      expect(loadMyProfile).not.toHaveBeenCalled();
+      expect(axios.post).toHaveBeenCalledTimes(1);
+      expect(axios.post).toHaveBeenCalledWith(
+        expect.stringContaining("/auth/refresh"),
+        { refresh_token: beforeAuth.refreshToken },
+        {
+          headers: { "Content-Type": "application/json" },
+          timeout: 15_000,
+        },
+      );
+
+      // Explicitly start another attempt; bootstrap does not retry itself.
+      jest
+        .mocked(axios.post)
+        .mockResolvedValueOnce(response({ access_token: "restored-a" }));
+      jest.mocked(loadMeApi).mockResolvedValueOnce(response(userA));
+
+      const second = beginBootstrap();
+      await second.completion;
+
+      expect(second.onComplete).toHaveBeenCalledTimes(1);
+      expect(axios.post).toHaveBeenCalledTimes(2);
+      expect(useAuth.getState()).toEqual({
+        ...beforeAuth,
+        accessToken: "restored-a",
+        user: userA,
+      });
+      expect(authBridge.getAccessToken()).toBe("restored-a");
+      expect(authBridge.getRefreshToken()).toBe(beforeAuth.refreshToken);
+      expect(userProfileRecord.getState()).toEqual(beforeProfile);
+      expect(useWorkoutSessionStore.getState()).toEqual(beforeWorkouts);
+    },
+  );
+
+  test("malformed startup refresh does not partially apply credentials", async () => {
+    await seedSession();
+    await useAuth.getState().setAccessToken(null);
+
+    const beforeAuth = useAuth.getState();
+    const beforeProfile = userProfileRecord.getState();
+    const beforeWorkouts = useWorkoutSessionStore.getState();
+
+    jest.mocked(axios.post).mockResolvedValueOnce(
+      response({
+        access_token: "must-not-be-applied",
+        refresh_token: "",
+      }),
+    );
+
+    const run = beginBootstrap();
+    await run.completion;
+
+    expect(run.onComplete).toHaveBeenCalledTimes(1);
+    expect(useAuth.getState()).toEqual(beforeAuth);
+    expect(userProfileRecord.getState()).toEqual(beforeProfile);
+    expect(useWorkoutSessionStore.getState()).toEqual(beforeWorkouts);
+    expect(authBridge.getAccessToken()).toBeNull();
+    expect(authBridge.getRefreshToken()).toBe(beforeAuth.refreshToken);
+    expect(loadMeApi).not.toHaveBeenCalled();
+    expect(loadMyProfile).not.toHaveBeenCalled();
+    expect(axios.post).toHaveBeenCalledTimes(1);
+  });
+
+  describe.each(["user", "profile"] as const)("%s loading", (stage) => {
+    test.each([
+      {
+        name: "network failure",
+        failure: new AxiosError("Network error", "ERR_NETWORK"),
+      },
+      { name: "server error", failure: httpFailure(500) },
+      { name: "resource 401", failure: httpFailure(401) },
+    ])(
+      "$name after successful refresh preserves the session",
+      async ({ failure }) => {
+        await seedSession();
+        await useAuth.getState().setAccessToken(null);
+
+        // Make the existing profile eligible for reloading.
+        userProfileRecord.setState({
+          status: "error",
+          error: "Previous profile failure",
+        });
+
+        const beforeAuth = useAuth.getState();
+        const beforeProfile = userProfileRecord.getState();
+        const beforeWorkouts = useWorkoutSessionStore.getState();
+
+        jest
+          .mocked(axios.post)
+          .mockResolvedValueOnce(response({ access_token: "restored-a" }));
+
+        if (stage === "user") {
+          jest.mocked(loadMeApi).mockRejectedValueOnce(failure);
+        } else {
+          jest.mocked(loadMeApi).mockResolvedValueOnce(response(userA));
+          jest.mocked(loadMyProfile).mockRejectedValueOnce(failure);
+        }
+
+        const first = beginBootstrap();
+        await first.completion;
+
+        expect(first.onComplete).toHaveBeenCalledTimes(1);
+        expect(useAuth.getState()).toEqual({
+          ...beforeAuth,
+          accessToken: "restored-a",
+        });
+        expect(authBridge.getAccessToken()).toBe("restored-a");
+        expect(authBridge.getRefreshToken()).toBe(beforeAuth.refreshToken);
+        expect(useWorkoutSessionStore.getState()).toEqual(beforeWorkouts);
+        expect(axios.post).toHaveBeenCalledTimes(1);
+        expect(loadMeApi).toHaveBeenCalledTimes(1);
+
+        if (stage === "user") {
+          expect(loadMyProfile).not.toHaveBeenCalled();
+          expect(userProfileRecord.getState()).toEqual(beforeProfile);
+        } else {
+          expect(loadMyProfile).toHaveBeenCalledTimes(1);
+          expect(userProfileRecord.getState()).toEqual({
+            ...beforeProfile,
+            status: "error",
+            error: failure.message,
+          });
+        }
+
+        jest.mocked(loadMeApi).mockResolvedValueOnce(response(userA));
+        jest.mocked(loadMyProfile).mockResolvedValueOnce(beforeProfile.profile);
+
+        const second = beginBootstrap();
+        await second.completion;
+
+        expect(second.onComplete).toHaveBeenCalledTimes(1);
+        expect(axios.post).toHaveBeenCalledTimes(1);
+        expect(loadMeApi).toHaveBeenCalledTimes(2);
+        expect(loadMyProfile).toHaveBeenCalledTimes(stage === "user" ? 1 : 2);
+        expect(useAuth.getState()).toEqual({
+          ...beforeAuth,
+          accessToken: "restored-a",
+          user: userA,
+        });
+        expect(userProfileRecord.getState()).toEqual({
+          ...beforeProfile,
+          status: "ready",
+          error: null,
+        });
+        expect(useWorkoutSessionStore.getState()).toEqual(beforeWorkouts);
+      },
+    );
+  });
+
+  test.each(["effect cancellation", "account replacement"] as const)(
+    "%s prevents a late refresh 401 from clearing the session",
+    async (change) => {
+      await seedSession();
+      await useAuth.getState().setAccessToken(null);
+
+      const pending = deferred<AxiosResponse>();
+      jest.mocked(axios.post).mockReturnValueOnce(pending.promise);
+
+      let cancelled = false;
+      const onComplete = jest.fn();
+
+      const completion = bootstrapAuth({
+        generation: useAuth.getState().sessionGeneration,
+        isCancelled: () => cancelled,
+        onComplete,
+      });
+
+      if (change === "effect cancellation") {
+        cancelled = true;
+      } else {
+        await loginAsB();
+      }
+
+      const currentAuth = useAuth.getState();
+      const currentProfile = userProfileRecord.getState();
+      const currentWorkouts = useWorkoutSessionStore.getState();
+      const userCalls = jest.mocked(loadMeApi).mock.calls.length;
+
+      pending.reject(httpFailure(401));
+      await completion;
+
+      expect(onComplete).not.toHaveBeenCalled();
+      expect(useAuth.getState()).toEqual(currentAuth);
+      expect(userProfileRecord.getState()).toEqual(currentProfile);
+      expect(useWorkoutSessionStore.getState()).toEqual(currentWorkouts);
+      expect(authBridge.getAccessToken()).toBe(currentAuth.accessToken);
+      expect(authBridge.getRefreshToken()).toBe(currentAuth.refreshToken);
+      expect(loadMeApi).toHaveBeenCalledTimes(userCalls);
+      expect(loadMyProfile).not.toHaveBeenCalled();
+    },
+  );
+});
