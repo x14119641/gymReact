@@ -5,7 +5,6 @@ import {
   loadMe as loadMeApi,
   login as loginApi,
   register as registerAPI,
-  logout as logoutApi,
 } from "../services/auth";
 import { authBridge } from "../services/authBridge";
 import type { User } from "@/src/types/user";
@@ -28,6 +27,9 @@ type AuthState = {
   user: User | null;
 
   hydrated: boolean;
+  sessionGeneration: number;
+
+  clearSession: () => void;
 
   setTokens: (access: string, refresh: string) => Promise<void>;
   setAccessToken: (token: string | null) => Promise<void>;
@@ -36,7 +38,7 @@ type AuthState = {
   doRegister: (
     email: string,
     username: string,
-    password: string
+    password: string,
   ) => Promise<void>;
 
   loadMe: () => Promise<void>;
@@ -57,6 +59,7 @@ export const useAuth = create<AuthState>()(
         refreshToken: null,
         user: null,
         hydrated: false,
+        sessionGeneration: 0,
         setHydrated: (v) => set({ hydrated: v }),
 
         setTokens: async (access, refresh) => {
@@ -104,16 +107,23 @@ export const useAuth = create<AuthState>()(
           await get().doLogin(email, password);
         },
 
-        logout: async () => {
-          try {
-            await logoutApi();
-          } catch {}
+        clearSession: () => {
           authBridge.setAccessToken(null);
           authBridge.setRefreshToken(null);
-          useWorkoutSessionStore.getState().resetWorkout();
-          set({ user: null, accessToken: null, refreshToken: null });
+
+          set((state) => ({
+            user: null,
+            accessToken: null,
+            refreshToken: null,
+            sessionGeneration: state.sessionGeneration + 1,
+          }));
+
           userProfileRecord.getState().clearProfile();
-          console.log("[store] logout called");
+          useWorkoutSessionStore.getState().resetWorkout();
+        },
+
+        logout: async () => {
+          get().clearSession();
         },
       };
     },
@@ -132,6 +142,6 @@ export const useAuth = create<AuthState>()(
         authBridge.setRefreshToken(state.refreshToken);
         state.setHydrated(true);
       },
-    }
-  )
+    },
+  ),
 );
