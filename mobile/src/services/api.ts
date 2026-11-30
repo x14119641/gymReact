@@ -216,7 +216,16 @@ api.interceptors.response.use(
 
     original._retry = true;
 
-    await getSessionRefresh(generation);
+    const { access, hydrated } = getTokens();
+    const canRetryWithCurrentToken =
+      hydrated &&
+      !!access &&
+      original.headers.get("Authorization") !== `Bearer ${access}`;
+
+    // Another request may already have refreshed this session.
+    if (!canRetryWithCurrentToken) {
+      await getSessionRefresh(generation);
+    }
 
     if (getTokens().sessionGeneration !== generation) {
       throw new CanceledError(

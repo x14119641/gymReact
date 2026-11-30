@@ -772,3 +772,88 @@ describe("refresh failure policy", () => {
     expect(logout).not.toHaveBeenCalled();
   });
 });
+
+describe("delayed 401 recovery", () => {
+  test.each(["success", "401"] as const)(
+    "delayed requests reuse the refreshed token and stop after retry %s",
+    async (retryOutcome) => {
+      expireInitialTokens();
+      jest
+        .mocked(axios.post)
+        .mockResolvedValueOnce(refreshResponse("refreshed-a"));
+
+      const first = queueRequest();
+      const second = queueRequest();
+      const generation = tokens.sessionGeneration;
+
+      const results = Promise.allSettled([
+        api.get("/delayed/first"),
+        api.get("/delayed/second"),
+      ]);
+
+      const [firstConfig, secondConfig] = await Promise.all([
+        first.started.promise,
+        second.started.promise,
+      ]);
+
+      expect(firstConfig.headers.get("Authorization")).toBe("Bearer access-a");
+      expect(secondConfig.headers.get("Authorization")).toBe("Bearer access-a");
+
+      // Finish another request's refresh before delivering the late 401s.
+      await expect(api.get("/refresh-trigger")).resolves.toMatchObject({
+        status: 200,
+      });
+
+      expect(axios.post).toHaveBeenCalledTimes(1);
+      expect(tokens.access).toBe("refreshed-a");
+      const afterRefresh = { ...tokens };
+
+      const retryHeaders: unknown[] = [];
+
+      adapter.mockImplementation(async (config) => {
+        retryHeaders.push(config.headers.get("Authorization"));
+
+        if (retryOutcome === "401") {
+          throw unauthorized(config);
+        }
+
+        return response(config);
+      });
+
+      first.pending.reject(unauthorized(firstConfig));
+      second.pending.reject(unauthorized(secondConfig));
+
+      const settled = await results;
+
+      expect(settled.map((result) => result.status)).toEqual(
+        retryOutcome === "success"
+          ? ["fulfilled", "fulfilled"]
+          : ["rejected", "rejected"],
+      );
+
+      if (retryOutcome === "401") {
+        for (const result of settled) {
+          if (result.status === "rejected") {
+            expect(result.reason).toMatchObject({
+              response: { status: 401 },
+            });
+          }
+        }
+      }
+
+      expect(retryHeaders).toEqual([
+        "Bearer refreshed-a",
+        "Bearer refreshed-a",
+      ]);
+      expect(axios.post).toHaveBeenCalledTimes(1);
+      expect(setTokens).toHaveBeenCalledTimes(1);
+      expect(logout).not.toHaveBeenCalled();
+      expect(tokens).toEqual(afterRefresh);
+      expect(tokens.sessionGeneration).toBe(generation);
+
+      // Two delayed originals, the triggering request and its retry,
+      // then one retry for each delayed request.
+      expect(adapter).toHaveBeenCalledTimes(6);
+    },
+  );
+});
