@@ -1,5 +1,23 @@
 # Dev Log
 
+## 2026-11-30
+
+- Made local logout immediate and centralized session cleanup.
+- Added session ownership protection across authentication,
+  profile loading, onboarding, API requests and bootstrap.
+- Replaced the refresh queue with session-owned shared promises.
+- Prevented duplicate onboarding submissions.
+- Extracted authentication bootstrap from the root layout.
+- Added 51 authentication and API regression tests.
+- TypeScript and all 10 test suites pass (264 tests expected).
+- Resolved the root layout ESLint warning. Two existing
+  calendar warnings remain.
+- Manually verified login, logout, session restoration and onboarding.
+
+Pending:
+- Manual verification with an expired refresh token.
+- Improve authentication recovery and offline support.
+  
 ## 2026-11-29
 
 - Started M3.1 by reviewing and testing the current application.
