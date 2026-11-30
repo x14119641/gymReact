@@ -1,4 +1,5 @@
 import {
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -17,7 +18,8 @@ import {
   loadMe as loadMeApi,
   logout as logoutApi,
 } from "@/src/services/auth";
-import { AxiosHeaders, type AxiosResponse } from "axios";
+import axios, { AxiosError, AxiosHeaders, type AxiosResponse } from "axios";
+import { bootstrapAuth } from "@/src/services/authBootstrap";
 import { authBridge } from "@/src/services/authBridge";
 import { loadMyProfile, submitOnboarding } from "@/src/services/profile";
 import { setAuthRuntime } from "@/src/services/authRuntime";
@@ -44,6 +46,16 @@ jest.mock("@/src/services/profile", () => ({
   loadMyProfile: jest.fn(),
   submitOnboarding: jest.fn(),
 }));
+
+function beginBootstrap(onComplete = jest.fn()) {
+  const completion = bootstrapAuth({
+    generation: useAuth.getState().sessionGeneration,
+    isCancelled: () => false,
+    onComplete,
+  });
+
+  return { completion, onComplete };
+}
 
 beforeAll(async () => {
   setAuthRuntime({
@@ -83,6 +95,9 @@ beforeEach(() => {
   jest.mocked(loadMeApi).mockReset();
   jest.mocked(loadMyProfile).mockReset();
   jest.mocked(submitOnboarding).mockReset();
+  jest
+    .spyOn(axios, "post")
+    .mockRejectedValue(new Error("Unexpected bootstrap refresh"));
 
   useAuth.setState({ ...useAuth.getInitialState(), hydrated: true }, true);
   userProfileRecord.setState(userProfileRecord.getInitialState(), true);
@@ -107,6 +122,10 @@ beforeEach(() => {
     .mockImplementation(
       () => new Promise<Awaited<ReturnType<typeof logoutApi>>>(() => undefined),
     );
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
 });
 
 async function seedSession() {
@@ -639,5 +658,189 @@ describe("authentication session ownership", () => {
         }
       },
     );
+  });
+});
+
+describe("bootstrap session ownership", () => {
+  test("completes signed-out startup without network requests", async () => {
+    const run = beginBootstrap();
+
+    await run.completion;
+
+    expect(run.onComplete).toHaveBeenCalledTimes(1);
+    expect(axios.post).not.toHaveBeenCalled();
+    expect(loadMeApi).not.toHaveBeenCalled();
+    expect(loadMyProfile).not.toHaveBeenCalled();
+  });
+
+  test("restores the current session and preserves its refresh token", async () => {
+    useAuth.setState({ refreshToken: "refresh-a" });
+    const generation = useAuth.getState().sessionGeneration;
+
+    jest
+      .mocked(axios.post)
+      .mockResolvedValueOnce(response({ access_token: "restored-a" }));
+    jest.mocked(loadMeApi).mockResolvedValueOnce(response(userA));
+    jest.mocked(loadMyProfile).mockResolvedValueOnce(null);
+
+    const run = beginBootstrap();
+    await run.completion;
+
+    expect(useAuth.getState()).toMatchObject({
+      accessToken: "restored-a",
+      refreshToken: "refresh-a",
+      user: userA,
+      sessionGeneration: generation,
+    });
+    expect(userProfileRecord.getState().status).toBe("missing");
+    expect(run.onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(["success", "failure"] as const)(
+    "ignores an obsolete startup refresh %s after newer startup completes",
+    async (outcome) => {
+      useAuth.setState({ refreshToken: "refresh-a" });
+
+      const pending = deferred<AxiosResponse>();
+      jest.mocked(axios.post).mockReturnValueOnce(pending.promise);
+
+      const oldRun = beginBootstrap();
+
+      await loginAsB();
+
+      jest.mocked(loadMeApi).mockResolvedValueOnce(response(userB));
+      jest.mocked(loadMyProfile).mockResolvedValueOnce(null);
+
+      const newRun = beginBootstrap();
+      await newRun.completion;
+
+      const currentAuth = useAuth.getState();
+      const currentProfile = userProfileRecord.getState();
+      const userCalls = jest.mocked(loadMeApi).mock.calls.length;
+      const profileCalls = jest.mocked(loadMyProfile).mock.calls.length;
+
+      if (outcome === "success") {
+        pending.resolve(response({ access_token: "obsolete-a" }));
+      } else {
+        pending.reject(new Error("Old refresh failed"));
+      }
+
+      await oldRun.completion;
+
+      expect(useAuth.getState()).toEqual(currentAuth);
+      expect(userProfileRecord.getState()).toEqual(currentProfile);
+      expect(authBridge.getAccessToken()).toBe("access-b");
+      expect(authBridge.getRefreshToken()).toBe("refresh-b");
+      expect(loadMeApi).toHaveBeenCalledTimes(userCalls);
+      expect(loadMyProfile).toHaveBeenCalledTimes(profileCalls);
+      expect(oldRun.onComplete).not.toHaveBeenCalled();
+      expect(newRun.onComplete).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test("does not continue to profile loading after old user loading finishes", async () => {
+    await seedSession();
+    userProfileRecord.getState().clearProfile();
+
+    const pending = deferred<Awaited<ReturnType<typeof loadMeApi>>>();
+    jest.mocked(loadMeApi).mockReturnValueOnce(pending.promise);
+
+    const oldRun = beginBootstrap();
+
+    await loginAsB();
+    const current = useAuth.getState();
+
+    pending.resolve(response(userA));
+    await oldRun.completion;
+
+    expect(useAuth.getState()).toEqual(current);
+    expect(loadMyProfile).not.toHaveBeenCalled();
+    expect(oldRun.onComplete).not.toHaveBeenCalled();
+  });
+
+  test("an obsolete profile failure cannot log out the new session or complete startup", async () => {
+    await seedSession();
+    userProfileRecord.getState().clearProfile();
+
+    const started = deferred<void>();
+    const pending = deferred<Awaited<ReturnType<typeof loadMyProfile>>>();
+
+    jest.mocked(loadMeApi).mockResolvedValueOnce(response(userA));
+    jest.mocked(loadMyProfile).mockImplementationOnce(() => {
+      started.resolve(undefined);
+      return pending.promise;
+    });
+
+    const oldRun = beginBootstrap();
+    await started.promise;
+
+    await loginAsB();
+    const current = useAuth.getState();
+
+    pending.reject(new Error("Old profile failed"));
+    await oldRun.completion;
+
+    expect(useAuth.getState()).toEqual(current);
+    expect(userProfileRecord.getState()).toMatchObject({
+      status: "idle",
+      profile: null,
+      error: null,
+    });
+    expect(oldRun.onComplete).not.toHaveBeenCalled();
+  });
+
+  test("effect cancellation prevents a pending refresh from applying or completing", async () => {
+    useAuth.setState({ refreshToken: "refresh-a" });
+
+    const pending = deferred<AxiosResponse>();
+    jest.mocked(axios.post).mockReturnValueOnce(pending.promise);
+
+    let cancelled = false;
+    const onComplete = jest.fn();
+
+    const completion = bootstrapAuth({
+      generation: useAuth.getState().sessionGeneration,
+      isCancelled: () => cancelled,
+      onComplete,
+    });
+
+    cancelled = true;
+    pending.resolve(response({ access_token: "obsolete-a" }));
+    await completion;
+
+    expect(useAuth.getState().accessToken).toBeNull();
+    expect(loadMeApi).not.toHaveBeenCalled();
+    expect(loadMyProfile).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  test("after rejected credentials, only a new signed-out attempt completes", async () => {
+    useAuth.setState({ refreshToken: "invalid-refresh" });
+    const generation = useAuth.getState().sessionGeneration;
+
+    jest
+      .mocked(axios.post)
+      .mockRejectedValueOnce(
+        new AxiosError(
+          "Invalid refresh token",
+          "ERR_BAD_REQUEST",
+          undefined,
+          undefined,
+          { ...response({ detail: "Invalid refresh token" }), status: 401 },
+        ),
+      );
+
+    const oldRun = beginBootstrap();
+    await oldRun.completion;
+
+    expectSessionCleared();
+    expect(useAuth.getState().sessionGeneration).toBeGreaterThan(generation);
+    expect(oldRun.onComplete).not.toHaveBeenCalled();
+
+    // Models the root effect restarting for the changed generation.
+    const currentRun = beginBootstrap();
+    await currentRun.completion;
+
+    expect(currentRun.onComplete).toHaveBeenCalledTimes(1);
   });
 });

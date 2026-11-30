@@ -3,12 +3,11 @@ import { ThemeProvider, useTheme } from "@/src/theme/ThemeProvider";
 import { useAuth } from "@/src/store/auth";
 import { userProfileRecord } from "@/src/store/profile";
 import { setAuthRuntime } from "@/src/services/authRuntime";
-import { Text, View, Platform } from "react-native";
+import { Text, View } from "react-native";
 import { useEffect, useMemo, useState } from "react";
-import axios from "axios";
+import { bootstrapAuth } from "@/src/services/authBootstrap";
 
-const DEFAULT_BASE_URL =
-  Platform.OS === "android" ? "http://10.0.2.2:8000" : "http://127.0.0.1:8000";
+
 
 export const unstable_settings = {
   anchor: "index",
@@ -65,7 +64,7 @@ export default function RootLayout() {
   const segments = useSegments();
 
   const accessToken = useAuth((s) => s.accessToken);
-  const refreshToken = useAuth((s) => s.refreshToken);
+  const sessionGeneration = useAuth((s) => s.sessionGeneration);
   const user = useAuth((s) => s.user);
 
   // best: use a reactive "hydrated" boolean stored in zustand
@@ -75,66 +74,22 @@ export default function RootLayout() {
 
   const [bootstrapped, setBootstrapped] = useState(false);
 
-  // 1) BOOTSTRAP: silent refresh (once) + loadMe + loadProfileMe
+   // 1) Bootstrap only until initial startup completes.
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || bootstrapped) return;
 
     let cancelled = false;
 
-    (async () => {
-      try {
-        setBootstrapped(false);
-
-        // A) If no access but have refresh -> silent refresh
-        if (!accessToken && refreshToken) {
-          try {
-            console.log("[root] silent refresh on boot");
-            const r = await axios.post(
-              `${DEFAULT_BASE_URL}/auth/refresh`,
-              { refresh_token: refreshToken },
-              { headers: { "Content-Type": "application/json" } },
-            );
-
-            const newAccess = r.data?.access_token;
-            const newRefresh = r.data?.refresh_token ?? refreshToken;
-
-            if (!newAccess)
-              throw new Error("No access_token in refresh response");
-            await useAuth.getState().setTokens(newAccess, newRefresh);
-          } catch {
-            console.log("[root] silent refresh failed -> logout");
-            await useAuth.getState().logout();
-            userProfileRecord.getState().clearProfile();
-            return;
-          }
-        }
-
-        // B) After silent refresh, if still no access -> logged out state
-        if (!useAuth.getState().accessToken) {
-          userProfileRecord.getState().clearProfile();
-          return;
-        }
-
-        // C) Load user
-        await useAuth.getState().loadMe();
-
-        // D) Load profile status if needed
-        const ps = userProfileRecord.getState().status;
-        if (ps === "idle" || ps === "error") {
-          await userProfileRecord.getState().loadProfileMe();
-        }
-      } catch {
-        await useAuth.getState().logout();
-        userProfileRecord.getState().clearProfile();
-      } finally {
-        if (!cancelled) setBootstrapped(true);
-      }
-    })();
+    void bootstrapAuth({
+      generation: sessionGeneration,
+      isCancelled: () => cancelled,
+      onComplete: () => setBootstrapped(true),
+    });
 
     return () => {
       cancelled = true;
     };
-  }, [hydrated]); // IMPORTANT: only hydrated
+  }, [hydrated, sessionGeneration, bootstrapped]);
 
   // 2) NAV GATING: choose correct group and replace only when needed
   const currentGroup = segments[0]; // "(auth)" | "(tabs)" | "(onboarding)" | "(modelas)" | undefined
