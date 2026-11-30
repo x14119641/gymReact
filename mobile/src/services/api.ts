@@ -22,22 +22,80 @@ export const api = create({
   withCredentials: false,
 });
 
-// Refresh queue handling
-let isRefreshing = false;
-let queue: { resolve: (t: string) => void; reject: (e: any) => void }[] = [];
+type RefreshResponse = {
+  access_token: string;
+  refresh_token?: string;
+};
 
-function subscribe(resolve: (t: string) => void, reject: (e: any) => void) {
-  queue.push({ resolve, reject });
+type RefreshOperation = {
+  generation: number;
+  promise: Promise<string>;
+};
+
+let activeRefresh: RefreshOperation | null = null;
+
+function assertRefreshOwner(generation: number) {
+  if (getTokens().sessionGeneration !== generation) {
+    throw new CanceledError("Refresh belongs to an obsolete session");
+  }
 }
 
-function publish(token: string) {
-  queue.forEach(({ resolve }) => resolve(token));
-  queue = [];
+async function refreshForSession(generation: number): Promise<string> {
+  try {
+    assertRefreshOwner(generation);
+
+    const { refresh, hydrated } = getTokens();
+
+    if (!hydrated || !refresh) {
+      throw new Error("No refresh token is available");
+    }
+
+    const response = await axios.post<RefreshResponse>(
+      `${DEFAULT_BASE_URL}/auth/refresh`,
+      { refresh_token: refresh },
+      { headers: { "Content-Type": "application/json" } },
+    );
+
+    assertRefreshOwner(generation);
+
+    await runtimeSetTokens(
+      response.data.access_token,
+      response.data.refresh_token ?? null,
+    );
+
+    assertRefreshOwner(generation);
+
+    return response.data.access_token;
+  } catch (error: unknown) {
+    // A stale failure must never log out the replacement session.
+    assertRefreshOwner(generation);
+
+    // Preserve the current failure policy until Batch 3.
+    await runtimeLogout();
+    throw error;
+  }
 }
 
-function failQueue(err: any) {
-  queue.forEach(({ reject }) => reject(err));
-  queue = [];
+function getSessionRefresh(generation: number): Promise<string> {
+  if (activeRefresh?.generation === generation) {
+    return activeRefresh.promise;
+  }
+
+  const operation: RefreshOperation = {
+    generation,
+    promise: refreshForSession(generation),
+  };
+
+  activeRefresh = operation;
+
+  operation.promise = operation.promise.finally(() => {
+    // An old refresh may finish after a newer refresh has started.
+    if (activeRefresh === operation) {
+      activeRefresh = null;
+    }
+  });
+
+  return operation.promise;
 }
 
 // Request Interceptor: add token automatically
@@ -75,9 +133,7 @@ api.interceptors.response.use(
   (response) => {
     const request = response.config as SessionRequestConfig;
 
-    if (
-      request._sessionGeneration !== getTokens().sessionGeneration
-    ) {
+    if (request._sessionGeneration !== getTokens().sessionGeneration) {
       throw new CanceledError(
         "Response belongs to an obsolete session",
         request,
@@ -91,8 +147,11 @@ api.interceptors.response.use(
 
     if (!original) throw error;
 
+    const generation = original._sessionGeneration;
+
     if (
-      original._sessionGeneration !== getTokens().sessionGeneration
+      generation === undefined ||
+      generation !== getTokens().sessionGeneration
     ) {
       throw new CanceledError(
         "Response belongs to an obsolete session",
@@ -101,13 +160,6 @@ api.interceptors.response.use(
     }
 
     const status = error.response?.status;
-
-    console.log("[api] interceptor caught an error:", {
-      url: original?.url,
-      status,
-      retry: original?._retry,
-      isRefreshing,
-    });
 
     // 1) Only handle 401 once per request
     if (status !== 401 || original._retry) throw error;
@@ -130,66 +182,17 @@ api.interceptors.response.use(
       throw error;
     }
 
-    // mark original request as retried (prevents loops)
     original._retry = true;
 
-    const doRefresh = async () => {
-      const { refresh, hydrated } = getTokens();
-      console.log("[api] doRefresh: have refresh token?", !!refresh);
+    await getSessionRefresh(generation);
 
-      if (!hydrated || !refresh) {
-        console.log("[api] doRefresh: missing refresh token or not hydrated");
-        await runtimeLogout();
-        throw error;
-      }
-
-      console.log("[api] calling /auth/refresh");
-      const r = await axios.post(
-        `${DEFAULT_BASE_URL}/auth/refresh`,
-        { refresh_token: refresh },
-        { headers: { "Content-Type": "application/json" } },
+    if (getTokens().sessionGeneration !== generation) {
+      throw new CanceledError(
+        "Request belongs to an obsolete session",
+        original,
       );
-
-      const data = r.data as any;
-      const newAccess = data.access_token;
-      const newRefresh = data.refresh_token; // may or may not exist
-
-      console.log("[api] refresh OK", {
-        access: newAccess?.slice(0, 12),
-        refresh: newRefresh ? newRefresh.slice(0, 12) : null,
-      });
-
-      await runtimeSetTokens(newAccess, newRefresh ?? null);
-      return newAccess;
-    };
-
-    try {
-      if (isRefreshing) {
-        console.log("[api] refresh already in progress -> waiting");
-        const newToken = await new Promise<string>((resolve, reject) =>
-          subscribe(resolve, reject),
-        );
-
-        original.headers = original.headers ?? {};
-        (original.headers as any).Authorization = `Bearer ${newToken}`;
-        return api(original);
-      }
-
-      isRefreshing = true;
-      const newToken = await doRefresh();
-      isRefreshing = false;
-
-      publish(newToken);
-
-      original.headers = original.headers ?? {};
-      (original.headers as any).Authorization = `Bearer ${newToken}`;
-      return api(original);
-    } catch (e) {
-      console.log("[api] refresh failed:", e);
-      isRefreshing = false;
-      failQueue(e);
-      await runtimeLogout();
-      throw error;
     }
+
+    return api(original);
   },
 );

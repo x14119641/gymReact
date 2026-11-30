@@ -65,6 +65,48 @@ const setTokens = jest.fn((access: string, refresh?: string | null) => {
   };
 });
 
+function unauthorized(config: InternalAxiosRequestConfig) {
+  return new AxiosError(
+    "Unauthorized",
+    "ERR_BAD_REQUEST",
+    config,
+    undefined,
+    response(config, 401),
+  );
+}
+
+function refreshResponse(access: string) {
+  return response({ headers: new AxiosHeaders() }, 200, {
+    access_token: access,
+  });
+}
+
+function queueRefresh() {
+  const pending = deferred<AxiosResponse>();
+  jest.mocked(axios.post).mockReturnValueOnce(pending.promise);
+  return pending;
+}
+
+function expireInitialTokens() {
+  adapter.mockImplementation(async (config) => {
+    const authorization = config.headers.get("Authorization");
+
+    if (
+      authorization === "Bearer access-a" ||
+      authorization === "Bearer access-b"
+    ) {
+      throw unauthorized(config);
+    }
+
+    return response(config);
+  });
+}
+
+async function flushRequests() {
+  // Let the existing promise continuations run before inspecting concurrency.
+  await new Promise<void>((resolve) => setImmediate(resolve));
+}
+
 beforeEach(() => {
   tokens = {
     access: "access-a",
@@ -262,4 +304,241 @@ describe("API request ownership", () => {
     expect(logout).not.toHaveBeenCalled();
     expect(setTokens).not.toHaveBeenCalled();
   });
+});
+
+describe("refresh session ownership", () => {
+  test("concurrent requests share refresh and preserve the session generation", async () => {
+    expireInitialTokens();
+    const pending = queueRefresh();
+    const generation = tokens.sessionGeneration;
+
+    const results = Promise.allSettled([
+      api.get("/users/me"),
+      api.get("/profile/me"),
+    ]);
+
+    await flushRequests();
+    const refreshCountWhilePending = jest.mocked(axios.post).mock.calls.length;
+
+    pending.resolve(refreshResponse("refreshed-a"));
+    const settled = await results;
+
+    expect(refreshCountWhilePending).toBe(1);
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(axios.post).mock.calls[0][1]).toEqual({
+      refresh_token: "refresh-a",
+    });
+
+    expect(settled.map((result) => result.status)).toEqual([
+      "fulfilled",
+      "fulfilled",
+    ]);
+    expect(adapter).toHaveBeenCalledTimes(4);
+    expect(
+      adapter.mock.calls
+        .slice(2)
+        .map(([config]) => config.headers.get("Authorization")),
+    ).toEqual(["Bearer refreshed-a", "Bearer refreshed-a"]);
+
+    expect(tokens).toEqual({
+      access: "refreshed-a",
+      refresh: "refresh-a",
+      hydrated: true,
+      sessionGeneration: generation,
+    });
+    expect(setTokens).toHaveBeenCalledTimes(1);
+    expect(logout).not.toHaveBeenCalled();
+  });
+
+  test("an explicitly rejected current refresh ends the session once", async () => {
+    expireInitialTokens();
+    const pending = queueRefresh();
+
+    const results = Promise.allSettled([
+      api.get("/users/me"),
+      api.get("/profile/me"),
+    ]);
+
+    await flushRequests();
+    pending.reject(unauthorized({ headers: new AxiosHeaders() }));
+
+    const settled = await results;
+
+    expect(settled.map((result) => result.status)).toEqual([
+      "rejected",
+      "rejected",
+    ]);
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(logout).toHaveBeenCalledTimes(1);
+    expect(setTokens).not.toHaveBeenCalled();
+    expect(adapter).toHaveBeenCalledTimes(2);
+  });
+
+  test.each(["success", "failure"] as const)(
+    "ignores late refresh %s and cancels its old waiting requests",
+    async (outcome) => {
+      expireInitialTokens();
+      const pending = queueRefresh();
+
+      const results = Promise.allSettled([
+        api.get("/users/me"),
+        api.get("/profile/me"),
+      ]);
+
+      await flushRequests();
+      replaceAccount();
+      const current = { ...tokens };
+
+      if (outcome === "success") {
+        pending.resolve(refreshResponse("refreshed-a"));
+      } else {
+        pending.reject(unauthorized({ headers: new AxiosHeaders() }));
+      }
+
+      for (const result of await results) {
+        expectCanceled(result);
+      }
+
+      expect(tokens).toEqual(current);
+      expect(setTokens).not.toHaveBeenCalled();
+      expect(logout).not.toHaveBeenCalled();
+      expect(adapter).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  test.each(["success", "failure"] as const)(
+    "a new session has an independent refresh when the old refresh ends with %s",
+    async (outcome) => {
+      expireInitialTokens();
+      const oldRefresh = queueRefresh();
+      const newRefresh = queueRefresh();
+
+      const oldResults = Promise.allSettled([
+        api.get("/old/user"),
+        api.get("/old/profile"),
+      ]);
+
+      await flushRequests();
+      replaceAccount();
+      const generation = tokens.sessionGeneration;
+
+      const newResults = Promise.allSettled([api.get("/new/user")]);
+
+      await flushRequests();
+      const refreshCountBeforeOldCompletion = jest.mocked(axios.post).mock.calls
+        .length;
+
+      if (outcome === "success") {
+        oldRefresh.resolve(refreshResponse("refreshed-a"));
+      } else {
+        oldRefresh.reject(unauthorized({ headers: new AxiosHeaders() }));
+      }
+
+      const oldSettled = await oldResults;
+
+      // Old completion must not remove the new session's pending refresh.
+      const anotherNewResult = Promise.allSettled([api.get("/new/profile")]);
+
+      await flushRequests();
+      const refreshCountAfterOldCompletion = jest.mocked(axios.post).mock.calls
+        .length;
+
+      newRefresh.resolve(refreshResponse("refreshed-b"));
+
+      const newSettled = [...(await newResults), ...(await anotherNewResult)];
+
+      expect(refreshCountBeforeOldCompletion).toBe(2);
+      expect(refreshCountAfterOldCompletion).toBe(2);
+      expect(axios.post).toHaveBeenCalledTimes(2);
+      expect(jest.mocked(axios.post).mock.calls.map((call) => call[1])).toEqual(
+        [{ refresh_token: "refresh-a" }, { refresh_token: "refresh-b" }],
+      );
+
+      for (const result of oldSettled) {
+        expectCanceled(result);
+      }
+      expect(newSettled.map((result) => result.status)).toEqual([
+        "fulfilled",
+        "fulfilled",
+      ]);
+
+      expect(adapter).toHaveBeenCalledTimes(6);
+      expect(tokens).toEqual({
+        access: "refreshed-b",
+        refresh: "refresh-b",
+        hydrated: true,
+        sessionGeneration: generation,
+      });
+      expect(setTokens).toHaveBeenCalledTimes(1);
+      expect(logout).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each(["success", "failure"] as const)(
+    "preserves the completed new refresh when the old refresh later ends with %s",
+    async (outcome) => {
+      expireInitialTokens();
+      const oldRefresh = queueRefresh();
+      const newRefresh = queueRefresh();
+
+      const oldResults = Promise.allSettled([
+        api.get("/old/user"),
+        api.get("/old/profile"),
+      ]);
+
+      await flushRequests();
+      replaceAccount();
+      const generation = tokens.sessionGeneration;
+
+      let newRequestsFinished = false;
+      const newResults = Promise.allSettled([
+        api.get("/new/user"),
+        api.get("/new/profile"),
+      ]).then((results) => {
+        newRequestsFinished = true;
+        return results;
+      });
+
+      await flushRequests();
+      newRefresh.resolve(refreshResponse("refreshed-b"));
+      await flushRequests();
+
+      // Capture this before allowing the obsolete refresh to finish.
+      const finishedBeforeOldRefresh = newRequestsFinished;
+      const credentialsAfterNewRefresh = { ...tokens };
+
+      if (outcome === "success") {
+        oldRefresh.resolve(refreshResponse("refreshed-a"));
+      } else {
+        oldRefresh.reject(unauthorized({ headers: new AxiosHeaders() }));
+      }
+
+      const [oldSettled, newSettled] = await Promise.all([
+        oldResults,
+        newResults,
+      ]);
+
+      expect(finishedBeforeOldRefresh).toBe(true);
+      expect(credentialsAfterNewRefresh).toEqual({
+        access: "refreshed-b",
+        refresh: "refresh-b",
+        hydrated: true,
+        sessionGeneration: generation,
+      });
+      expect(tokens).toEqual(credentialsAfterNewRefresh);
+
+      for (const result of oldSettled) {
+        expectCanceled(result);
+      }
+
+      expect(newSettled.map((result) => result.status)).toEqual([
+        "fulfilled",
+        "fulfilled",
+      ]);
+      expect(axios.post).toHaveBeenCalledTimes(2);
+      expect(setTokens).toHaveBeenCalledTimes(1);
+      expect(logout).not.toHaveBeenCalled();
+      expect(adapter).toHaveBeenCalledTimes(6);
+    },
+  );
 });
