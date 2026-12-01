@@ -10,7 +10,7 @@ Development should be incremental, preserving existing functionality and avoidin
 
 ---
 
-## Current State — November 2026
+## Current State — December 2026
 
 ### Already implemented
 
@@ -34,6 +34,10 @@ Development should be incremental, preserving existing functionality and avoidin
 - Authentication and API regression tests.
 - Session preservation during temporary authentication and backend failures.
 - Shared refresh response validation, timeout and concurrent refresh handling.
+- Explicit credential restoration and validation with backward compatibility.
+- Serialized credential storage operations with stale operation protection.
+- Storage failure handling without blocking authentication or token refresh.
+- Automated regression tests for credential restoration and persistence.
   
 ### Current limitations
 
@@ -44,7 +48,9 @@ Development should be incremental, preserving existing functionality and avoidin
 - Workout Overview, exercise history and saved routines remain pending.
 - Workout data is not yet connected to the backend.
 - Some final Android verification cases remain pending.
-- Credentials survive temporary authentication failures, but automatic startup recovery and offline navigation remain pending for Batch 5. 
+- Automatic startup recovery, offline navigation and authentication error states remain pending for Batch 5.
+- Credential storage failures are handled internally but are not yet exposed to the user.
+- Durable credential removal cannot be guaranteed if all secure storage operations fail or remain pending.
 
 ---
 
@@ -256,8 +262,9 @@ Authentication reliability improvements underway.
 - [x] Configure frontend CI with GitHub Actions.
 - [x] Add initial authentication and API regression tests.
 - [x] Add refresh and temporary failure recovery regression tests.
-- [ ] Complete credential storage regression tests.
+- [x] Complete credential storage regression tests.
 
+Current test suite: 415 passing tests across 12 test suites (2026-12-01).
 
 ### Targeted improvements
 
@@ -289,7 +296,16 @@ Authentication reliability improvements underway.
   - [x] Add focused regression tests and preserve session ownership guarantees.
   - [x] Manually verify outage recovery, session restoration and logout.
   - [x] Complete full-suite and static verification.
-- [ ] Batch 4 — Credential storage reliability.
+- [x] Batch 4 — Credential storage reliability.
+  - [x] 4A.1 — Validate stored credentials and preserve backward compatibility.
+  - [x] 4A.2 — Introduce explicit credential restoration and protect against stale reads.
+  - [x] 4B.1 — Serialize credential writes and clearing operations.
+  - [x] 4B.2 — Integrate storage operation results and failure handling into authentication.
+  - [x] Prevent obsolete storage operations from modifying current session state.
+  - [x] Keep authentication independent of pending storage operations.
+  - [x] Add credential storage and concurrency regression tests.
+  - [x] Manually verify session restoration, logout, account switching and backend unavailability.
+  - [x] Complete full-suite and static verification.
 - [ ] Batch 5 — Bootstrap and authentication navigation.
 - [ ] Batch 6 — Backend token security.
 - [ ] Batch 7 — Integrated authentication verification.
@@ -542,11 +558,13 @@ A Routine is a reusable workout definition. A Workout Session is a record of an 
 **M3.1 — Frontend Review and Testing**
 
 The core workout functionality, automated tests and frontend CI are in place.
-Authentication Batches 1–3 are complete and verified.
+Authentication Batches 1–4 are complete and verified.
+
+The next priority is Batch 5 — Bootstrap and authentication navigation.
 
 ### Development order
 
-1. Complete authentication reliability improvements (Batches 4–7).
+1. Complete authentication reliability improvements (Batches 5–7).
 2. Complete targeted architectural improvements.
 3. Review persistence requirements and remaining verification checks.
 4. M4 — Local Persistence.

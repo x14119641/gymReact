@@ -1,5 +1,20 @@
 # Dev Log
 
+## 2026-12-01
+
+- Completed Batch 4 of the authentication reliability improvements.
+- Replaced automatic Zustand authentication persistence with explicit credential storage operations.
+- Added validation for stored credentials while maintaining compatibility with existing sessions.
+- Protected authentication state against stale storage reads and writes.
+- Serialized credential writes and logout operations to prevent storage race conditions.
+- Added explicit storage operation results and failure handling.
+- Decoupled authentication and token refresh from persistent storage operations.
+- Added 98 new tests covering credential restoration, storage failures, concurrent operations and account isolation.
+- All 415 tests passed across 12 test suites.
+- TypeScript and lint checks passed, with two existing calendar warnings.
+- Manually verified session restoration, logout, account switching and backend unavailability.
+- Next step: Batch 5 - Bootstrap and Recovery.
+  
 ## 2026-11-30
 
 - Made local logout immediate and centralized session cleanup.
