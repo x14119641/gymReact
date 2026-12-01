@@ -9,7 +9,7 @@ import {
 } from "@jest/globals";
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
-import { useAuth } from "@/src/store/auth";
+import { initialAuthRestoration, useAuth } from "@/src/store/auth";
 import { userProfileRecord } from "@/src/store/profile";
 import { useWorkoutSessionStore } from "@/src/store/workoutSessionStore";
 import {
@@ -77,15 +77,7 @@ beforeAll(async () => {
     },
   });
 
-  // Let automatic hydratation finish before resetting state for tests
-  if (useAuth.persist.hasHydrated()) return;
-
-  await new Promise<void>((resolve) => {
-    const unsubscribe = useAuth.persist.onFinishHydration(() => {
-      unsubscribe();
-      resolve();
-    });
-  });
+  await initialAuthRestoration;
 });
 
 beforeEach(() => {
@@ -98,6 +90,7 @@ beforeEach(() => {
   jest
     .spyOn(axios, "post")
     .mockRejectedValue(new Error("Unexpected bootstrap refresh"));
+  jest.mocked(SecureStore.getItemAsync).mockReset().mockResolvedValue(null);
 
   useAuth.setState({ ...useAuth.getInitialState(), hydrated: true }, true);
   userProfileRecord.setState(userProfileRecord.getInitialState(), true);
@@ -1306,4 +1299,394 @@ describe("bootstrap failure recovery", () => {
       expect(loadMyProfile).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("credential restoration", () => {
+  const storedSession = {
+    accessToken: "stored-access",
+    refreshToken: "stored-refresh",
+    user: userA,
+  };
+
+  function stored(state: unknown = storedSession): string {
+    return JSON.stringify({ state, version: 0 });
+  }
+
+  beforeEach(() => {
+    useAuth.setState({ hydrated: false });
+  });
+
+  test.each([
+    {
+      name: "missing key",
+      raw: null,
+      status: "missing",
+    },
+    {
+      name: "cleared record",
+      raw: stored({
+        accessToken: null,
+        refreshToken: null,
+        user: null,
+      }),
+      status: "missing",
+    },
+    {
+      name: "malformed JSON",
+      raw: "{",
+      status: "malformed",
+    },
+    {
+      name: "malformed record",
+      raw: stored({ ...storedSession, accessToken: 123 }),
+      status: "malformed",
+    },
+    {
+      name: "unreadable storage",
+      raw: null,
+      status: "unreadable",
+    },
+  ] as const)(
+    "$name finishes hydration without modifying storage",
+    async ({ raw, status }) => {
+      if (status === "unreadable") {
+        jest
+          .mocked(SecureStore.getItemAsync)
+          .mockRejectedValueOnce(new Error("SecureStore unavailable"));
+      } else {
+        jest.mocked(SecureStore.getItemAsync).mockResolvedValueOnce(raw);
+      }
+
+      const before = useAuth.getState();
+      const completion = before.restoreCredentials();
+
+      expect(useAuth.getState()).toMatchObject({
+        hydrated: false,
+        restorationStatus: "reading",
+      });
+
+      await completion;
+
+      expect(useAuth.getState()).toEqual({
+        ...before,
+        hydrated: true,
+        restorationStatus: status,
+      });
+      expect(authBridge.getAccessToken()).toBeNull();
+      expect(authBridge.getRefreshToken()).toBeNull();
+      expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+      expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
+      expect(loginApi).not.toHaveBeenCalled();
+      expect(loadMeApi).not.toHaveBeenCalled();
+      expect(logoutApi).not.toHaveBeenCalled();
+      expect(axios.post).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    {
+      name: "existing credentials and cached identity",
+      raw: stored(),
+      expected: storedSession,
+    },
+    {
+      name: "refresh-only credentials and cached identity",
+      raw: stored({ ...storedSession, accessToken: null }),
+      expected: { ...storedSession, accessToken: null },
+    },
+    {
+      name: "credentials without a cached user",
+      raw: stored({ ...storedSession, user: null }),
+      expected: { ...storedSession, user: null },
+    },
+    {
+      name: "compatible unversioned envelope",
+      raw: JSON.stringify({ state: storedSession }),
+      expected: storedSession,
+    },
+  ])("restores $name without writing", async ({ raw, expected }) => {
+    jest.mocked(SecureStore.getItemAsync).mockResolvedValueOnce(raw);
+    const generation = useAuth.getState().sessionGeneration;
+
+    await useAuth.getState().restoreCredentials();
+
+    expect(useAuth.getState()).toMatchObject({
+      ...expected,
+      hydrated: true,
+      restorationStatus: "valid",
+      sessionGeneration: generation,
+    });
+    expect(authBridge.getAccessToken()).toBe(expected.accessToken);
+    expect(authBridge.getRefreshToken()).toBe(expected.refreshToken);
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+    expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
+    expect(loadMeApi).not.toHaveBeenCalled();
+  });
+
+  test("hydration and restoration status changes do not write credentials", () => {
+    useAuth.setState({ restorationStatus: "reading" });
+    useAuth.setState({
+      hydrated: true,
+      restorationStatus: "unreadable",
+    });
+
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+    expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
+  });
+
+  describe.each(["logout", "replacement", "tokens", "access"] as const)(
+    "%s during restoration",
+    (change) => {
+      test.each(["valid", "missing", "malformed", "unreadable"] as const)(
+        "ignores a stale %s read",
+        async (outcome) => {
+          await seedSession();
+          useAuth.setState({ hydrated: false });
+
+          const pending = deferred<string | null>();
+          jest
+            .mocked(SecureStore.getItemAsync)
+            .mockReturnValueOnce(pending.promise);
+
+          const generation = useAuth.getState().sessionGeneration;
+          const oldRestoration = useAuth.getState().restoreCredentials();
+
+          if (change === "logout") {
+            await useAuth.getState().logout();
+          } else if (change === "replacement") {
+            await loginAsB();
+          } else if (change === "tokens") {
+            await useAuth.getState().setTokens("new-access", "new-refresh");
+          } else {
+            await useAuth.getState().setAccessToken("new-access");
+          }
+
+          const currentAuth = useAuth.getState();
+          const currentProfile = userProfileRecord.getState();
+          const currentWorkouts = useWorkoutSessionStore.getState();
+          const writeCount = jest.mocked(SecureStore.setItemAsync).mock.calls
+            .length;
+          const deleteCount = jest.mocked(SecureStore.deleteItemAsync).mock
+            .calls.length;
+
+          expect(currentAuth.hydrated).toBe(true);
+          expect(currentAuth.restorationStatus).toBe("idle");
+
+          if (change === "tokens" || change === "access") {
+            expect(currentAuth.sessionGeneration).toBe(generation);
+          } else {
+            expect(currentAuth.sessionGeneration).toBeGreaterThan(generation);
+          }
+
+          if (outcome === "unreadable") {
+            pending.reject(new Error("Old read failed"));
+          } else {
+            pending.resolve(
+              outcome === "valid"
+                ? stored()
+                : outcome === "missing"
+                  ? null
+                  : "{",
+            );
+          }
+
+          await oldRestoration;
+
+          expect(useAuth.getState()).toEqual(currentAuth);
+          expect(userProfileRecord.getState()).toEqual(currentProfile);
+          expect(useWorkoutSessionStore.getState()).toEqual(currentWorkouts);
+          expect(authBridge.getAccessToken()).toBe(currentAuth.accessToken);
+          expect(authBridge.getRefreshToken()).toBe(currentAuth.refreshToken);
+          expect(SecureStore.setItemAsync).toHaveBeenCalledTimes(writeCount);
+          expect(SecureStore.deleteItemAsync).toHaveBeenCalledTimes(
+            deleteCount,
+          );
+        },
+      );
+    },
+  );
+
+  test.each(["success", "failure"] as const)(
+    "an older read %s cannot replace a newer restoration",
+    async (outcome) => {
+      const firstRead = deferred<string | null>();
+      const secondRead = deferred<string | null>();
+
+      jest
+        .mocked(SecureStore.getItemAsync)
+        .mockReturnValueOnce(firstRead.promise)
+        .mockReturnValueOnce(secondRead.promise);
+
+      const first = useAuth.getState().restoreCredentials();
+      const second = useAuth.getState().restoreCredentials();
+
+      secondRead.resolve(
+        stored({ ...storedSession, accessToken: "newer-read-access" }),
+      );
+      await second;
+
+      const current = useAuth.getState();
+
+      expect(current).toMatchObject({
+        accessToken: "newer-read-access",
+        hydrated: true,
+        restorationStatus: "valid",
+      });
+
+      if (outcome === "success") {
+        firstRead.resolve(stored());
+      } else {
+        firstRead.reject(new Error("Older read failed"));
+      }
+
+      await first;
+
+      expect(useAuth.getState()).toEqual(current);
+      expect(authBridge.getAccessToken()).toBe("newer-read-access");
+      expect(authBridge.getRefreshToken()).toBe("stored-refresh");
+      expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+      expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
+    },
+  );
+
+  test("does not read again after hydration has finished", async () => {
+    await useAuth.getState().restoreCredentials();
+    const current = useAuth.getState();
+
+    jest.mocked(SecureStore.getItemAsync).mockClear();
+
+    await useAuth.getState().restoreCredentials();
+
+    expect(useAuth.getState()).toEqual(current);
+    expect(SecureStore.getItemAsync).not.toHaveBeenCalled();
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+  });
+
+  test("a restored refresh-only session survives a temporary bootstrap failure", async () => {
+    jest
+      .mocked(SecureStore.getItemAsync)
+      .mockResolvedValueOnce(stored({ ...storedSession, accessToken: null }));
+
+    await useAuth.getState().restoreCredentials();
+    const restored = useAuth.getState();
+
+    jest
+      .mocked(axios.post)
+      .mockRejectedValueOnce(new AxiosError("Network error", "ERR_NETWORK"));
+
+    const run = beginBootstrap();
+    await run.completion;
+
+    expect(run.onComplete).toHaveBeenCalledTimes(1);
+    expect(useAuth.getState()).toEqual(restored);
+    expect(useAuth.getState()).toMatchObject({
+      accessToken: null,
+      refreshToken: "stored-refresh",
+      user: userA,
+      hydrated: true,
+      restorationStatus: "valid",
+    });
+    expect(authBridge.getAccessToken()).toBeNull();
+    expect(authBridge.getRefreshToken()).toBe("stored-refresh");
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+    expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
+    expect(loadMeApi).not.toHaveBeenCalled();
+    expect(logoutApi).not.toHaveBeenCalled();
+  });
+
+  test("login still persists the compatible snapshot including cached identity", async () => {
+    await loginAsB();
+
+    const writes = jest.mocked(SecureStore.setItemAsync).mock.calls;
+    expect(writes.length).toBeGreaterThan(0);
+
+    const [key, raw] = writes[writes.length - 1];
+    const persisted: unknown = JSON.parse(raw);
+
+    expect(key).toBe("auth-secure");
+    expect(persisted).toEqual({
+      state: {
+        accessToken: "access-b",
+        refreshToken: "refresh-b",
+        user: userB,
+      },
+      version: 0,
+    });
+  });
+  test("preserves a newer cached user while restoration is pending", async () => {
+    await seedSession();
+    const before = useAuth.getState();
+
+    const pendingUser = deferred<Awaited<ReturnType<typeof loadMeApi>>>();
+
+    jest.mocked(loadMeApi).mockReturnValueOnce(pendingUser.promise);
+
+    const userLoading = useAuth.getState().loadMe();
+
+    // Deliberately construct an overlap that normal startup gating prevents.
+    useAuth.setState({ hydrated: false });
+
+    const pendingRead = deferred<string | null>();
+    jest
+      .mocked(SecureStore.getItemAsync)
+      .mockReturnValueOnce(pendingRead.promise);
+
+    const restoration = useAuth.getState().restoreCredentials();
+
+    expect(useAuth.getState().restorationStatus).toBe("reading");
+
+    const updatedUser = {
+      ...userA,
+      username: "updated-account-a",
+    };
+
+    pendingUser.resolve(response(updatedUser));
+    await userLoading;
+
+    const current = useAuth.getState();
+
+    // Only the cached user changed: token or generation guards cannot
+    // account for rejecting the pending restoration.
+    expect(current).toMatchObject({
+      accessToken: before.accessToken,
+      refreshToken: before.refreshToken,
+      sessionGeneration: before.sessionGeneration,
+      user: updatedUser,
+      hydrated: true,
+      restorationStatus: "idle",
+    });
+
+    const writes = jest.mocked(SecureStore.setItemAsync).mock.calls;
+    expect(writes.length).toBeGreaterThan(0);
+
+    const writeCount = writes.length;
+    const [key, raw] = writes[writeCount - 1];
+    const persisted: unknown = JSON.parse(raw);
+
+    expect(key).toBe("auth-secure");
+    expect(persisted).toEqual({
+      state: {
+        accessToken: before.accessToken,
+        refreshToken: before.refreshToken,
+        user: updatedUser,
+      },
+      version: 0,
+    });
+
+    pendingRead.resolve(
+      stored({
+        accessToken: before.accessToken,
+        refreshToken: before.refreshToken,
+        user: before.user,
+      }),
+    );
+
+    await restoration;
+
+    expect(useAuth.getState()).toEqual(current);
+    expect(authBridge.getAccessToken()).toBe(current.accessToken);
+    expect(authBridge.getRefreshToken()).toBe(current.refreshToken);
+    expect(SecureStore.setItemAsync).toHaveBeenCalledTimes(writeCount);
+    expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
+  });
 });
