@@ -24,8 +24,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isToken(value: unknown): value is string | null {
   return (
-    value === null ||
-    (typeof value === "string" && value.trim().length > 0)
+    value === null || (typeof value === "string" && value.trim().length > 0)
   );
 }
 
@@ -112,4 +111,116 @@ export async function readStoredCredentials(): Promise<CredentialReadResult> {
   }
 
   return decodeCredentials(raw);
+}
+
+export type CredentialMutationResult =
+  | {
+      operation: "write" | "clear";
+      status: "succeeded";
+    }
+  | {
+      operation: "write" | "clear";
+      status: "failed";
+      reason: "preparation-failed" | "storage-failed";
+    };
+
+let credentialMutationQueue: Promise<void> = Promise.resolve();
+
+function serializeCredentialSnapshot(
+  credentials: PersistedCredentials,
+): string | null {
+  try {
+    const { accessToken, refreshToken, user } = credentials;
+
+    return JSON.stringify({
+      state: {
+        accessToken,
+        refreshToken,
+        user:
+          user === null
+            ? null
+            : {
+                id: user.id,
+                email: user.email,
+                username: user.username,
+              },
+      },
+      version: 0,
+    });
+  } catch {
+    return null;
+  }
+}
+
+function enqueueCredentialMutation(
+  operation: CredentialMutationResult["operation"],
+  serialized: string | null,
+): Promise<CredentialMutationResult> {
+  const completion = credentialMutationQueue
+    .then(async (): Promise<CredentialMutationResult> => {
+      if (serialized === null) {
+        return {
+          operation,
+          status: "failed",
+          reason: "preparation-failed",
+        };
+      }
+
+      try {
+        await SecureStore.setItemAsync(AUTH_STORAGE_KEY, serialized);
+      } catch (error: unknown) {
+        if (operation === "write") {
+          throw error;
+        }
+
+        // Keep fallback deletion inside this operation's queue slot.
+        await SecureStore.deleteItemAsync(AUTH_STORAGE_KEY);
+      }
+
+      return {
+        operation,
+        status: "succeeded",
+      };
+    })
+    .catch(
+      (): CredentialMutationResult => ({
+        operation,
+        status: "failed",
+        reason: "storage-failed",
+      }),
+    );
+
+  // Completion resolves with a structured result even after failure,
+  // so subsequent operations can still execute.
+  credentialMutationQueue = completion.then(() => undefined);
+
+  return completion;
+}
+
+export function writeStoredCredentials(
+  credentials: PersistedCredentials,
+): Promise<CredentialMutationResult> {
+  // Serialize now, before waiting for any earlier mutation.
+  const serialized = serializeCredentialSnapshot(credentials);
+
+  return enqueueCredentialMutation("write", serialized);
+}
+
+export function clearStoredCredentials(): Promise<CredentialMutationResult> {
+  const serialized = serializeCredentialSnapshot({
+    accessToken: null,
+    refreshToken: null,
+    user: null,
+  });
+
+  return enqueueCredentialMutation("clear", serialized);
+}
+
+export async function waitForCredentialMutations(): Promise<void> {
+  let observed: Promise<void>;
+
+  do {
+    observed = credentialMutationQueue;
+    await observed;
+  } while (observed !== credentialMutationQueue);
 }

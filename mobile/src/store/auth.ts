@@ -1,8 +1,9 @@
 import { create } from "zustand";
-import * as SecureStore from "expo-secure-store";
 import {
-  AUTH_STORAGE_KEY,
+  clearStoredCredentials,
   readStoredCredentials,
+  writeStoredCredentials,
+  type CredentialMutationResult,
   type CredentialReadResult,
 } from "../services/credentialStorage";
 import {
@@ -17,6 +18,22 @@ import { useWorkoutSessionStore } from "./workoutSessionStore";
 
 type RestorationStatus = "idle" | "reading" | CredentialReadResult["status"];
 
+type StorageOwner = {
+  operationId: number;
+  sessionGeneration: number;
+};
+
+type CredentialStorageState =
+  | { status: "idle" }
+  | (StorageOwner &
+      (
+        | {
+            operation: CredentialMutationResult["operation"];
+            status: "pending";
+          }
+        | CredentialMutationResult
+      ));
+
 type AuthState = {
   accessToken: string | null;
   refreshToken: string | null;
@@ -24,12 +41,17 @@ type AuthState = {
 
   hydrated: boolean;
   restorationStatus: RestorationStatus;
+  credentialStorage: CredentialStorageState;
   sessionGeneration: number;
 
-  clearSession: () => void;
+  clearSession: () => Promise<CredentialMutationResult>;
 
-  setTokens: (access: string, refresh: string) => Promise<void>;
-  setAccessToken: (token: string | null) => Promise<void>;
+  setTokens: (
+    access: string,
+    refresh: string,
+  ) => Promise<CredentialMutationResult>;
+
+  setAccessToken: (token: string | null) => Promise<CredentialMutationResult>;
 
   doLogin: (identifier: string, password: string) => Promise<void>;
   doRegister: (
@@ -39,7 +61,7 @@ type AuthState = {
   ) => Promise<void>;
 
   loadMe: () => Promise<void>;
-  logout: () => Promise<void>;
+  logout: () => Promise<CredentialMutationResult>;
 
   restoreCredentials: () => Promise<void>;
 };
@@ -47,6 +69,7 @@ type AuthState = {
 export const useAuth = create<AuthState>()((set, get) => {
   let restorationAttempt = 0;
   let credentialRevision = 0;
+  let storageOperationId = 0;
 
   const supersedeRestoration = () => {
     credentialRevision += 1;
@@ -60,22 +83,52 @@ export const useAuth = create<AuthState>()((set, get) => {
     };
   };
 
-  const persistCredentials = () => {
-    const { accessToken, refreshToken, user } = get();
+  const persistCredentials = (
+    operation: CredentialMutationResult["operation"],
+  ): Promise<CredentialMutationResult> => {
+    const owner: StorageOwner = {
+      operationId: ++storageOperationId,
+      sessionGeneration: get().sessionGeneration,
+    };
 
-    void SecureStore.setItemAsync(
-      AUTH_STORAGE_KEY,
-      JSON.stringify({
-        state: { accessToken, refreshToken, user },
-        version: 0,
-      }),
-    ).catch(() => {
-      console.warn("[auth] Credential storage write failed.");
+    // The boundary captures the serialized snapshot immediately.
+    const completion =
+      operation === "clear"
+        ? clearStoredCredentials()
+        : writeStoredCredentials(get());
+
+    set({
+      credentialStorage: {
+        ...owner,
+        operation,
+        status: "pending",
+      },
+    });
+
+    return completion.then((result) => {
+      const current = get();
+      const storage = current.credentialStorage;
+
+      if (
+        current.sessionGeneration === owner.sessionGeneration &&
+        storage.status !== "idle" &&
+        storage.operationId === owner.operationId
+      ) {
+        set({
+          credentialStorage: {
+            ...owner,
+            ...result,
+          },
+        });
+      }
+
+      // Each caller receives its own result, even if its owner is obsolete.
+      return result;
     });
   };
-  // register callbacks once when store is created
+
   authBridge.setOnLogout(() => get().logout());
-  authBridge.setOnAccessToken((t) => get().setAccessToken(t));
+  authBridge.setOnAccessToken((token) => get().setAccessToken(token));
 
   return {
     accessToken: null,
@@ -83,10 +136,10 @@ export const useAuth = create<AuthState>()((set, get) => {
     user: null,
     hydrated: false,
     restorationStatus: "idle",
+    credentialStorage: { status: "idle" },
     sessionGeneration: 0,
 
     restoreCredentials: async () => {
-      // Startup restoration does not overwrite an established session.
       if (get().hydrated) return;
 
       const attempt = ++restorationAttempt;
@@ -125,7 +178,7 @@ export const useAuth = create<AuthState>()((set, get) => {
       });
     },
 
-    setTokens: async (access, refresh) => {
+    setTokens: (access, refresh) => {
       const hydration = supersedeRestoration();
 
       authBridge.setAccessToken(access);
@@ -137,10 +190,10 @@ export const useAuth = create<AuthState>()((set, get) => {
         refreshToken: refresh,
       });
 
-      persistCredentials();
+      return persistCredentials("write");
     },
 
-    setAccessToken: async (token) => {
+    setAccessToken: (token) => {
       const hydration = supersedeRestoration();
 
       authBridge.setAccessToken(token);
@@ -150,7 +203,7 @@ export const useAuth = create<AuthState>()((set, get) => {
         accessToken: token,
       });
 
-      persistCredentials();
+      return persistCredentials("write");
     },
 
     loadMe: async () => {
@@ -175,11 +228,12 @@ export const useAuth = create<AuthState>()((set, get) => {
         user: res.data,
       });
 
-      persistCredentials();
+      // User loading finishes independently of durable storage.
+      void persistCredentials("write");
     },
 
     doLogin: async (identifier, password) => {
-      get().clearSession();
+      void get().clearSession();
       const generation = get().sessionGeneration;
 
       try {
@@ -187,7 +241,7 @@ export const useAuth = create<AuthState>()((set, get) => {
 
         if (get().sessionGeneration !== generation) return;
 
-        await get().setTokens(res.data.access_token, res.data.refresh_token);
+        void get().setTokens(res.data.access_token, res.data.refresh_token);
 
         if (get().sessionGeneration !== generation) return;
 
@@ -200,7 +254,7 @@ export const useAuth = create<AuthState>()((set, get) => {
     },
 
     doRegister: async (email, username, password) => {
-      get().clearSession();
+      void get().clearSession();
       const generation = get().sessionGeneration;
 
       try {
@@ -234,11 +288,10 @@ export const useAuth = create<AuthState>()((set, get) => {
       userProfileRecord.getState().clearProfile();
       useWorkoutSessionStore.getState().resetWorkout();
 
-      persistCredentials();
+      return persistCredentials("clear");
     },
-    logout: async () => {
-      get().clearSession();
-    },
+
+    logout: () => get().clearSession(),
   };
 });
 

@@ -1,3 +1,10 @@
+import type { CredentialMutationResult } from "./credentialStorage";
+
+export type AuthMutationReturn =
+  | void
+  | CredentialMutationResult
+  | Promise<void | CredentialMutationResult>;
+
 export type Tokens = {
   access: string | null;
   refresh: string | null;
@@ -6,15 +13,15 @@ export type Tokens = {
 };
 
 let getTokensFn: (() => Tokens) | null = null;
-let logoutFn: (() => Promise<void> | void) | null = null;
+let logoutFn: (() => AuthMutationReturn) | null = null;
 let setTokensFn:
-  | ((access: string, refresh?: string | null) => Promise<void> | void)
+  | ((access: string, refresh?: string | null) => AuthMutationReturn)
   | null = null;
 
 export function setAuthRuntime(opts: {
   getTokens: () => Tokens;
-  logout: () => Promise<void> | void;
-  setTokens: (access: string, refresh?: string | null) => Promise<void> | void;
+  logout: () => AuthMutationReturn;
+  setTokens: (access: string, refresh?: string | null) => AuthMutationReturn;
 }) {
   getTokensFn = opts.getTokens;
   logoutFn = opts.logout;
@@ -30,16 +37,17 @@ export function getTokens() {
       sessionGeneration: 0,
     };
   }
+
   return getTokensFn();
 }
 
-export async function runtimeLogout() {
-  if (logoutFn) await logoutFn();
+export function runtimeLogout(): AuthMutationReturn {
+  if (logoutFn) return logoutFn();
 }
 
-export async function runtimeSetTokens(
+export function runtimeSetTokens(
   access: string,
   refresh?: string | null,
-) {
-  if (setTokensFn) await setTokensFn(access, refresh ?? null);
+): AuthMutationReturn {
+  if (setTokensFn) return setTokensFn(access, refresh ?? null);
 }

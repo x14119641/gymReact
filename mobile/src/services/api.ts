@@ -55,7 +55,7 @@ async function refreshForSession(generation: number): Promise<string> {
     assertRefreshOwner(generation);
 
     if (isAxiosError(error) && error.response?.status === 401) {
-      await runtimeLogout();
+      void runtimeLogout();
     }
 
     throw error;
@@ -63,7 +63,7 @@ async function refreshForSession(generation: number): Promise<string> {
 
   assertRefreshOwner(generation);
 
-  await runtimeSetTokens(
+  void runtimeSetTokens(
     refreshedTokens.access_token,
     refreshedTokens.refresh_token ?? null,
   );
@@ -175,7 +175,7 @@ api.interceptors.response.use(
     // 3) If refresh itself failed -> logout (safety)
     if (original.url?.includes("/auth/refresh")) {
       console.log("[api] on /auth/refresh -> logout");
-      await runtimeLogout();
+      void runtimeLogout();
       throw error;
     }
 

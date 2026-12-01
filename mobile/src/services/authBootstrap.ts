@@ -38,7 +38,7 @@ export async function bootstrapAuth({
         if (!isCurrent()) return;
 
         if (isAxiosError(error) && error.response?.status === 401) {
-          await useAuth.getState().logout();
+          void useAuth.getState().logout();
         }
 
         return;
@@ -46,7 +46,7 @@ export async function bootstrapAuth({
 
       if (!isCurrent()) return;
 
-      await useAuth
+      void useAuth
         .getState()
         .setTokens(
           refreshedTokens.access_token,

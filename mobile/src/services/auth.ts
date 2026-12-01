@@ -1,27 +1,23 @@
 import { api } from "./api";
 import type { User, Tokens } from "../types/user";
 
-
-
 export async function login(identifier: string, password: string) {
-  return api.post<Tokens>(
-    "/auth/login",
-    {
-      identifier,
-      password,
-    }
-  );
+  return api.post<Tokens>("/auth/login", {
+    identifier,
+    password,
+  });
 }
 
-export async function register(email: string, username:string, password: string) {
-  return api.post<User>(
-    "/auth/register",
-    {
-      email,
-      username,
-      password,
-    }
-  );
+export async function register(
+  email: string,
+  username: string,
+  password: string,
+) {
+  return api.post<User>("/auth/register", {
+    email,
+    username,
+    password,
+  });
 }
 
 export async function loadMe() {
