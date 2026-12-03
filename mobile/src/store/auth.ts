@@ -217,7 +217,7 @@ export const useAuth = create<AuthState>()((set, get) => {
       let res: Awaited<ReturnType<typeof loadMeApi>>;
 
       try {
-        res = await loadMeApi();
+        res = await loadMeApi(canCommit);
       } catch (error: unknown) {
         if (!canCommit()) return;
 

@@ -1,4 +1,4 @@
-import { api } from "./api";
+import { api, AuthRequestConfig } from "./api";
 import type { User, Tokens } from "../types/user";
 
 export async function login(identifier: string, password: string) {
@@ -20,10 +20,13 @@ export async function register(
   });
 }
 
-export async function loadMe() {
-  return api.get<User>("/users/me");
-}
+export async function loadMe(isEligible?: () => boolean) {
+  const config: AuthRequestConfig = {
+    _isAuthRequestEligible: isEligible,
+  };
 
+  return api.get<User>("/users/me", config);
+}
 export async function logout() {
   return api.post<{ message: string }>("/auth/logout");
 }

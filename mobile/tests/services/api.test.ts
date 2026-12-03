@@ -17,6 +17,8 @@ import axios, {
 import { api } from "@/src/services/api";
 import { setAuthRuntime, type Tokens } from "@/src/services/authRuntime";
 import { getSessionRefresh } from "@/src/services/authRefresh";
+import { loadMe as loadUserRequest } from "@/src/services/auth";
+import { loadMyProfile as loadProfileRequest } from "@/src/services/profile";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -953,6 +955,152 @@ describe("shared refresh service", () => {
       ...before,
       access: "recovered-access",
     });
+    expect(logout).not.toHaveBeenCalled();
+  });
+});
+
+describe.each([
+  { name: "user", load: loadUserRequest },
+  { name: "profile", load: loadProfileRequest },
+])("$name request eligibility", ({ load }) => {
+  test("does not dispatch an already ineligible request", async () => {
+    const before = { ...tokens };
+    const results = await Promise.allSettled([load(() => false)]);
+
+    expectCanceled(results[0]);
+    expect(adapter).not.toHaveBeenCalled();
+    expect(axios.post).not.toHaveBeenCalled();
+    expect(setTokens).not.toHaveBeenCalled();
+    expect(logout).not.toHaveBeenCalled();
+    expect(tokens).toEqual(before);
+  });
+
+  test.each(["success", "401"] as const)(
+    "rejects a late %s after its caller becomes ineligible",
+    async (outcome) => {
+      const queued = queueRequest();
+      const before = { ...tokens };
+      let eligible = true;
+
+      const results = Promise.allSettled([load(() => eligible)]);
+
+      const config = await queued.started.promise;
+      eligible = false;
+
+      if (outcome === "success") {
+        queued.pending.resolve(response(config));
+      } else {
+        queued.pending.reject(unauthorized(config));
+      }
+
+      expectCanceled((await results)[0]);
+      expect(adapter).toHaveBeenCalledTimes(1);
+      expect(axios.post).not.toHaveBeenCalled();
+      expect(setTokens).not.toHaveBeenCalled();
+      expect(logout).not.toHaveBeenCalled();
+      expect(tokens).toEqual(before);
+    },
+  );
+
+  test.each(["success", "rejection", "temporary"] as const)(
+    "another API consumer keeps shared refresh eligible for %s",
+    async (outcome) => {
+      expireInitialTokens();
+      const refresh = queueRefresh();
+      const before = { ...tokens };
+      let eligible = true;
+
+      const owned = Promise.allSettled([load(() => eligible)]);
+
+      await flushRequests();
+
+      const other = Promise.allSettled([api.get("/other-consumer")]);
+
+      await flushRequests();
+      eligible = false;
+
+      const failure =
+        outcome === "rejection"
+          ? unauthorized({ headers: new AxiosHeaders() })
+          : new AxiosError("Network error", "ERR_NETWORK");
+
+      if (outcome === "success") {
+        refresh.resolve(refreshResponse("refreshed-a"));
+      } else {
+        refresh.reject(failure);
+      }
+
+      const [ownedResult] = await owned;
+      const [otherResult] = await other;
+
+      expect(axios.post).toHaveBeenCalledTimes(1);
+      expect(setTokens).toHaveBeenCalledTimes(outcome === "success" ? 1 : 0);
+      expect(logout).toHaveBeenCalledTimes(outcome === "rejection" ? 1 : 0);
+
+      if (outcome === "success") {
+        expectCanceled(ownedResult);
+        expect(otherResult.status).toBe("fulfilled");
+        expect(adapter).toHaveBeenCalledTimes(3);
+        expect(tokens).toEqual({
+          ...before,
+          access: "refreshed-a",
+        });
+      } else {
+        // Preserve the existing shared-refresh rejection behavior.
+        expect(ownedResult).toEqual({
+          status: "rejected",
+          reason: failure,
+        });
+        expect(otherResult).toEqual({
+          status: "rejected",
+          reason: failure,
+        });
+        expect(adapter).toHaveBeenCalledTimes(2);
+
+        if (outcome === "temporary") {
+          expect(tokens).toEqual(before);
+        } else {
+          expect(tokens).toEqual({
+            access: null,
+            refresh: null,
+            hydrated: true,
+            sessionGeneration: before.sessionGeneration + 1,
+          });
+        }
+      }
+    },
+  );
+
+  test("retains the eligibility guard on a retried resource request", async () => {
+    const retryStarted = deferred<InternalAxiosRequestConfig>();
+    const retryResponse = deferred<AxiosResponse>();
+    let eligible = true;
+
+    adapter.mockImplementation(async (config) => {
+      if (config.headers.get("Authorization") === "Bearer access-a") {
+        throw unauthorized(config);
+      }
+
+      retryStarted.resolve(config);
+      return retryResponse.promise;
+    });
+
+    jest
+      .mocked(axios.post)
+      .mockResolvedValueOnce(refreshResponse("refreshed-a"));
+
+    const results = Promise.allSettled([load(() => eligible)]);
+
+    const config = await retryStarted.promise;
+    eligible = false;
+    retryResponse.resolve(response(config));
+
+    expectCanceled((await results)[0]);
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(adapter).toHaveBeenCalledTimes(2);
+
+    // Refresh completed while the caller was still eligible.
+    expect(setTokens).toHaveBeenCalledTimes(1);
     expect(logout).not.toHaveBeenCalled();
   });
 });

@@ -36,7 +36,7 @@ export const userProfileRecord = create<ProfileRecordState>()((set, get) => ({
     if (!canCommit()) return;
 
     try {
-      const res = await loadMyProfile();
+      const res = await loadMyProfile(canCommit);
 
       if (!canCommit()) return;
 

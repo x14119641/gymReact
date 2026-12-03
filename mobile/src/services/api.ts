@@ -2,6 +2,7 @@ import {
   AxiosError,
   CanceledError,
   create,
+  type AxiosRequestConfig,
   type InternalAxiosRequestConfig,
 } from "axios";
 import { Platform } from "react-native";
@@ -9,10 +10,23 @@ import { Platform } from "react-native";
 import { getTokens, runtimeLogout } from "./authRuntime";
 import { getSessionRefresh } from "./authRefresh";
 
-type SessionRequestConfig = InternalAxiosRequestConfig & {
-  _retry?: boolean;
-  _sessionGeneration?: number;
+export type AuthRequestConfig = AxiosRequestConfig & {
+  _isAuthRequestEligible?: () => boolean;
 };
+
+type SessionRequestConfig = InternalAxiosRequestConfig &
+  AuthRequestConfig & {
+    _retry?: boolean;
+    _sessionGeneration?: number;
+  };
+
+function isRequestEligible(request: SessionRequestConfig): boolean {
+  return (
+    !request.signal?.aborted &&
+    !request.cancelToken?.reason &&
+    (request._isAuthRequestEligible?.() ?? true)
+  );
+}
 
 const DEFAULT_BASE_URL =
   Platform.OS === "android" ? "http://10.0.2.2:8000" : "http://127.0.0.1:8000";
@@ -32,7 +46,10 @@ api.interceptors.request.use(
     // Preserve the original owner when Axios retries this request.
     request._sessionGeneration ??= sessionGeneration;
 
-    if (request._sessionGeneration !== sessionGeneration) {
+    if (
+      request._sessionGeneration !== sessionGeneration ||
+      !isRequestEligible(request)
+    ) {
       throw new CanceledError(
         "Request belongs to an obsolete session",
         request,
@@ -58,7 +75,10 @@ api.interceptors.response.use(
   (response) => {
     const request = response.config as SessionRequestConfig;
 
-    if (request._sessionGeneration !== getTokens().sessionGeneration) {
+    if (
+      request._sessionGeneration !== getTokens().sessionGeneration ||
+      !isRequestEligible(request)
+    ) {
       throw new CanceledError(
         "Response belongs to an obsolete session",
         request,
@@ -76,7 +96,8 @@ api.interceptors.response.use(
 
     if (
       generation === undefined ||
-      generation !== getTokens().sessionGeneration
+      generation !== getTokens().sessionGeneration ||
+      !isRequestEligible(original)
     ) {
       throw new CanceledError(
         "Response belongs to an obsolete session",
@@ -117,18 +138,16 @@ api.interceptors.response.use(
 
     // Another request may already have refreshed this session.
     if (!canRetryWithCurrentToken) {
-      await getSessionRefresh(
-        DEFAULT_BASE_URL,
-        generation,
-        () => !original.signal?.aborted && !original.cancelToken?.reason,
+      await getSessionRefresh(DEFAULT_BASE_URL, generation, () =>
+        isRequestEligible(original),
       );
     }
 
-    if (getTokens().sessionGeneration !== generation) {
-      throw new CanceledError(
-        "Request belongs to an obsolete session",
-        original,
-      );
+    if (
+      getTokens().sessionGeneration !== generation ||
+      !isRequestEligible(original)
+    ) {
+      throw new CanceledError("Request is no longer active", original);
     }
 
     return api(original);

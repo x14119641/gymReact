@@ -3101,3 +3101,99 @@ describe("bootstrap result commit ownership", () => {
     },
   );
 });
+
+describe("bootstrap child-request refresh eligibility", () => {
+  const originalAdapter = api.defaults.adapter;
+
+  const realAuth = jest.requireActual<typeof import("@/src/services/auth")>(
+    "@/src/services/auth",
+  );
+
+  const realProfile = jest.requireActual<
+    typeof import("@/src/services/profile")
+  >("@/src/services/profile");
+
+  afterEach(() => {
+    api.defaults.adapter = originalAdapter;
+  });
+
+  describe.each(["user", "profile"] as const)("%s loading", (stage) => {
+    test.each(["success", "rejection", "temporary"] as const)(
+      "cancelled bootstrap ignores child refresh %s without another consumer",
+      async (outcome) => {
+        await seedSession();
+
+        if (stage === "user") {
+          jest.mocked(loadMeApi).mockImplementationOnce(realAuth.loadMe);
+        } else {
+          userProfileRecord.getState().clearProfile();
+          jest.mocked(loadMeApi).mockResolvedValueOnce(response(userA));
+          jest
+            .mocked(loadMyProfile)
+            .mockImplementationOnce(realProfile.loadMyProfile);
+        }
+
+        const adapter = jest.fn(async (config: InternalAxiosRequestConfig) => {
+          throw new AxiosError(
+            "Unauthorized",
+            "ERR_BAD_REQUEST",
+            config,
+            undefined,
+            { ...response({}), config, status: 401 },
+          );
+        });
+
+        api.defaults.adapter = adapter;
+
+        const refresh = deferred<AxiosResponse>();
+        jest.mocked(axios.post).mockReturnValueOnce(refresh.promise);
+
+        let cancelled = false;
+        const onComplete = jest.fn();
+
+        const run = bootstrapAuth({
+          generation: useAuth.getState().sessionGeneration,
+          isCancelled: () => cancelled,
+          onComplete,
+        });
+
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        cancelled = true;
+        await waitForCredentialMutations();
+
+        const beforeAuth = useAuth.getState();
+        const beforeProfile = userProfileRecord.getState();
+        const beforeWorkouts = useWorkoutSessionStore.getState();
+        const writeCount = jest.mocked(SecureStore.setItemAsync).mock.calls
+          .length;
+
+        if (outcome === "success") {
+          refresh.resolve(response({ access_token: "must-not-be-applied" }));
+        } else if (outcome === "rejection") {
+          refresh.reject(
+            new AxiosError(
+              "Refresh rejected",
+              "ERR_BAD_REQUEST",
+              undefined,
+              undefined,
+              { ...response({}), status: 401 },
+            ),
+          );
+        } else {
+          refresh.reject(new AxiosError("Network error", "ERR_NETWORK"));
+        }
+
+        await run;
+        await waitForCredentialMutations();
+
+        expect(axios.post).toHaveBeenCalledTimes(1);
+        expect(adapter).toHaveBeenCalledTimes(1);
+        expect(useAuth.getState()).toEqual(beforeAuth);
+        expect(userProfileRecord.getState()).toEqual(beforeProfile);
+        expect(useWorkoutSessionStore.getState()).toEqual(beforeWorkouts);
+        expect(SecureStore.setItemAsync).toHaveBeenCalledTimes(writeCount);
+        expect(onComplete).not.toHaveBeenCalled();
+      },
+    );
+  });
+});
