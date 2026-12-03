@@ -16,6 +16,7 @@ import axios, {
 } from "axios";
 import { api } from "@/src/services/api";
 import { setAuthRuntime, type Tokens } from "@/src/services/authRuntime";
+import { getSessionRefresh } from "@/src/services/authRefresh";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -856,4 +857,102 @@ describe("delayed 401 recovery", () => {
       expect(adapter).toHaveBeenCalledTimes(6);
     },
   );
+});
+
+describe("shared refresh service", () => {
+  test.each(["direct", "api"] as const)(
+    "%s caller starts the refresh shared by both entry points",
+    async (firstCaller) => {
+      const baseURL = api.defaults.baseURL;
+      if (!baseURL) throw new Error("API base URL is missing");
+
+      expireInitialTokens();
+      const pending = queueRefresh();
+      const before = { ...tokens };
+
+      const startDirect = () =>
+        Promise.allSettled([
+          getSessionRefresh(baseURL, before.sessionGeneration),
+        ]);
+
+      const startApi = () => Promise.allSettled([api.get("/users/me")]);
+
+      const first = firstCaller === "direct" ? startDirect() : startApi();
+
+      await flushRequests();
+
+      const second = firstCaller === "direct" ? startApi() : startDirect();
+
+      await flushRequests();
+      const refreshCountWhilePending = jest.mocked(axios.post).mock.calls
+        .length;
+
+      pending.resolve(refreshResponse("shared-access"));
+      const settled = await Promise.all([first, second]);
+
+      expect(refreshCountWhilePending).toBe(1);
+      expect(axios.post).toHaveBeenCalledTimes(1);
+      expect(settled.map(([result]) => result.status)).toEqual([
+        "fulfilled",
+        "fulfilled",
+      ]);
+
+      expect(tokens).toEqual({
+        ...before,
+        access: "shared-access",
+      });
+      expect(setTokens).toHaveBeenCalledTimes(1);
+      expect(logout).not.toHaveBeenCalled();
+
+      // One original resource request and one retry.
+      expect(adapter).toHaveBeenCalledTimes(2);
+      expect(adapter.mock.calls[1][0].headers.get("Authorization")).toBe(
+        "Bearer shared-access",
+      );
+    },
+  );
+
+  test("shared temporary failure preserves the session and permits another attempt", async () => {
+    const baseURL = api.defaults.baseURL;
+    if (!baseURL) throw new Error("API base URL is missing");
+
+    expireInitialTokens();
+    const pending = queueRefresh();
+    const before = { ...tokens };
+    const failure = new AxiosError("Network error", "ERR_NETWORK");
+
+    const results = Promise.allSettled([
+      getSessionRefresh(baseURL, before.sessionGeneration),
+      api.get("/users/me"),
+    ]);
+
+    await flushRequests();
+    pending.reject(failure);
+
+    expect(await results).toEqual([
+      { status: "rejected", reason: failure },
+      { status: "rejected", reason: failure },
+    ]);
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(adapter).toHaveBeenCalledTimes(1);
+    expect(tokens).toEqual(before);
+    expect(setTokens).not.toHaveBeenCalled();
+    expect(logout).not.toHaveBeenCalled();
+
+    jest
+      .mocked(axios.post)
+      .mockResolvedValueOnce(refreshResponse("recovered-access"));
+
+    await expect(
+      getSessionRefresh(baseURL, before.sessionGeneration),
+    ).resolves.toBe("recovered-access");
+
+    expect(axios.post).toHaveBeenCalledTimes(2);
+    expect(setTokens).toHaveBeenCalledTimes(1);
+    expect(tokens).toEqual({
+      ...before,
+      access: "recovered-access",
+    });
+    expect(logout).not.toHaveBeenCalled();
+  });
 });

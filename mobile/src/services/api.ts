@@ -7,8 +7,8 @@ import {
 } from "axios";
 import { Platform } from "react-native";
 // import { authBridge } from "./authBridge";
-import { getTokens, runtimeLogout, runtimeSetTokens } from "./authRuntime";
-import { requestTokenRefresh, type RefreshResponse } from "./authRefresh";
+import { getTokens, runtimeLogout } from "./authRuntime";
+import { getSessionRefresh } from "./authRefresh";
 
 type SessionRequestConfig = InternalAxiosRequestConfig & {
   _retry?: boolean;
@@ -23,77 +23,6 @@ export const api = create({
   baseURL: DEFAULT_BASE_URL,
   withCredentials: false,
 });
-
-type RefreshOperation = {
-  generation: number;
-  promise: Promise<string>;
-};
-
-let activeRefresh: RefreshOperation | null = null;
-
-function assertRefreshOwner(generation: number) {
-  if (getTokens().sessionGeneration !== generation) {
-    throw new CanceledError("Refresh belongs to an obsolete session");
-  }
-}
-
-async function refreshForSession(generation: number): Promise<string> {
-  assertRefreshOwner(generation);
-
-  const { refresh, hydrated } = getTokens();
-
-  if (!hydrated || !refresh) {
-    throw new Error("No refresh token is available");
-  }
-
-  let refreshedTokens: RefreshResponse;
-
-  try {
-    refreshedTokens = await requestTokenRefresh(DEFAULT_BASE_URL, refresh);
-  } catch (error: unknown) {
-    // An obsolete refresh must never clear the replacement session.
-    assertRefreshOwner(generation);
-
-    if (isAxiosError(error) && error.response?.status === 401) {
-      void runtimeLogout();
-    }
-
-    throw error;
-  }
-
-  assertRefreshOwner(generation);
-
-  void runtimeSetTokens(
-    refreshedTokens.access_token,
-    refreshedTokens.refresh_token ?? null,
-  );
-
-  assertRefreshOwner(generation);
-
-  return refreshedTokens.access_token;
-}
-
-function getSessionRefresh(generation: number): Promise<string> {
-  if (activeRefresh?.generation === generation) {
-    return activeRefresh.promise;
-  }
-
-  const operation: RefreshOperation = {
-    generation,
-    promise: refreshForSession(generation),
-  };
-
-  activeRefresh = operation;
-
-  operation.promise = operation.promise.finally(() => {
-    // An old refresh may finish after a newer refresh has started.
-    if (activeRefresh === operation) {
-      activeRefresh = null;
-    }
-  });
-
-  return operation.promise;
-}
 
 // Request Interceptor: add token automatically
 api.interceptors.request.use(
@@ -189,7 +118,7 @@ api.interceptors.response.use(
 
     // Another request may already have refreshed this session.
     if (!canRetryWithCurrentToken) {
-      await getSessionRefresh(generation);
+      await getSessionRefresh(DEFAULT_BASE_URL, generation);
     }
 
     if (getTokens().sessionGeneration !== generation) {
