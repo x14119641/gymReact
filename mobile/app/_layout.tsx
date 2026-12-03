@@ -4,10 +4,8 @@ import { useAuth } from "@/src/store/auth";
 import { userProfileRecord } from "@/src/store/profile";
 import { setAuthRuntime } from "@/src/services/authRuntime";
 import { Text, View } from "react-native";
-import { useEffect, useMemo, useState } from "react";
-import { bootstrapAuth } from "@/src/services/authBootstrap";
-
-
+import { useEffect, useMemo } from "react";
+import { initializeAuth } from "@/src/services/authBootstrap";
 
 export const unstable_settings = {
   anchor: "index",
@@ -64,32 +62,19 @@ export default function RootLayout() {
   const segments = useSegments();
 
   const accessToken = useAuth((s) => s.accessToken);
-  const sessionGeneration = useAuth((s) => s.sessionGeneration);
   const user = useAuth((s) => s.user);
-
-  // best: use a reactive "hydrated" boolean stored in zustand
-  const hydrated = useAuth((s) => s.hydrated);
 
   const profileStatus = userProfileRecord((s) => s.status);
 
-  const [bootstrapped, setBootstrapped] = useState(false);
+  const initialization = useAuth((s) => s.initialization);
+  const bootstrapped =
+    initialization.status === "ready" || initialization.status === "signed-out";
 
-   // 1) Bootstrap only until initial startup completes.
   useEffect(() => {
-    if (!hydrated || bootstrapped) return;
-
-    let cancelled = false;
-
-    void bootstrapAuth({
-      generation: sessionGeneration,
-      isCancelled: () => cancelled,
-      onComplete: () => setBootstrapped(true),
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [hydrated, sessionGeneration, bootstrapped]);
+    if (useAuth.getState().initialization.status === "initializing") {
+      initializeAuth();
+    }
+  }, []);
 
   // 2) NAV GATING: choose correct group and replace only when needed
   const currentGroup = segments[0]; // "(auth)" | "(tabs)" | "(onboarding)" | "(modelas)" | undefined
@@ -103,7 +88,7 @@ export default function RootLayout() {
   }, [accessToken, user, profileStatus, bootstrapped]);
 
   useEffect(() => {
-    if (!hydrated || !bootstrapped) return;
+    if (!bootstrapped) return;
     if (!targetGroup) return;
 
     // ✅ don't hijack navigation when a modal is open
@@ -114,9 +99,9 @@ export default function RootLayout() {
       if (targetGroup === "(onboarding)") router.replace("/(onboarding)");
       if (targetGroup === "(tabs)") router.replace("/(tabs)");
     }
-  }, [hydrated, bootstrapped, targetGroup, currentGroup, router]);
+  }, [bootstrapped, targetGroup, currentGroup, router]);
 
-  if (!hydrated || !bootstrapped) return <LoadingScreen />;
+  if (!bootstrapped) return <LoadingScreen />;
 
   return (
     <ThemeProvider>

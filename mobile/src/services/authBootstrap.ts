@@ -142,7 +142,9 @@ function ownsInitialization(owner: InitializationOwner): boolean {
   );
 }
 
-export function initializeAuth(): AuthInitializationRun {
+export const AUTH_INITIALIZATION_TIMEOUT_MS = 30_000;
+
+function startInitialization(retryCredentials = false): AuthInitializationRun {
   if (activeInitialization && ownsInitialization(activeInitialization.owner)) {
     return activeInitialization.run;
   }
@@ -152,41 +154,78 @@ export function initializeAuth(): AuthInitializationRun {
     sessionGeneration: useAuth.getState().sessionGeneration,
   };
 
-  const completion = Promise.resolve()
-    .then(async () => {
-      if (!ownsInitialization(owner)) return;
+  const isCurrent = () => ownsInitialization(owner);
 
-      const outcome = await runBootstrap(
-        owner.sessionGeneration,
-        () => ownsInitialization(owner),
-        true,
-      );
+  let stopWaiting!: () => void;
+  const interrupted = new Promise<void>((resolve) => {
+    stopWaiting = resolve;
+  });
 
-      if (outcome) {
-        useAuth.getState().finishInitialization(owner, outcome);
-      }
-    })
-    .finally(() => {
-      // An older run must not remove its replacement.
-      if (activeInitialization?.owner === owner) {
-        activeInitialization = null;
-      }
-    });
+  const finish = (outcome: InitializationOutcome) => {
+    useAuth.getState().finishInitialization(owner, outcome);
+  };
+
+  const timeout = setTimeout(() => {
+    finish({ status: "recovery-required", reason: "timeout" });
+    stopWaiting();
+  }, AUTH_INITIALIZATION_TIMEOUT_MS);
+
+  // Logout, replacement and cancellation also end the caller's wait.
+  const unsubscribe = useAuth.subscribe(() => {
+    if (!isCurrent()) stopWaiting();
+  });
+
+  const work = Promise.resolve().then(async () => {
+    if (!isCurrent()) return;
+
+    await useAuth.getState().restoreCredentials(isCurrent, retryCredentials);
+
+    if (!isCurrent()) return;
+
+    const outcome = await runBootstrap(
+      owner.sessionGeneration,
+      isCurrent,
+      true,
+    );
+
+    if (outcome) finish(outcome);
+  });
+
+  // Bound waiting for initialization, never native credential mutations.
+  const completion = Promise.race([work, interrupted]).finally(() => {
+    clearTimeout(timeout);
+    unsubscribe();
+
+    if (activeInitialization?.owner === owner) {
+      activeInitialization = null;
+    }
+  });
 
   const run: AuthInitializationRun = {
     attemptId: owner.attemptId,
     completion,
     cancel: () => {
-      useAuth.getState().finishInitialization(owner, {
-        status: "recovery-required",
-        reason: "cancelled",
-      });
+      finish({ status: "recovery-required", reason: "cancelled" });
+      stopWaiting();
     },
   };
 
-  // Register before publishing state so synchronous subscribers can join.
+  // Register before publishing so synchronous subscribers can join.
   activeInitialization = { owner, run };
   useAuth.getState().beginInitialization(owner);
 
   return run;
+}
+
+export function initializeAuth(): AuthInitializationRun {
+  return startInitialization();
+}
+
+export function retryAuthInitialization(): AuthInitializationRun | null {
+  const { status } = useAuth.getState().initialization;
+
+  if (status === "initializing") return initializeAuth();
+  if (status !== "recovery-required") return null;
+
+  return startInitialization(true);
 }

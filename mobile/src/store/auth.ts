@@ -70,7 +70,10 @@ type AuthState = {
   loadMe: (isEligible?: () => boolean) => Promise<void>;
   logout: () => Promise<CredentialMutationResult>;
 
-  restoreCredentials: () => Promise<void>;
+  restoreCredentials: (
+    isEligible?: () => boolean,
+    retry?: boolean,
+  ) => Promise<void>;
 };
 
 export type InitializationStage =
@@ -84,7 +87,7 @@ export type InitializationOutcome =
   | { status: "ready" }
   | {
       status: "recovery-required";
-      reason: InitializationStage | "cancelled";
+      reason: InitializationStage | "cancelled" | "timeout";
     };
 
 export type InitializationOwner = {
@@ -210,21 +213,32 @@ export const useAuth = create<AuthState>()((set, get) => {
       });
     },
 
-    restoreCredentials: async () => {
-      if (get().hydrated) return;
+    restoreCredentials: async (isEligible = () => true, retry = false) => {
+      const state = get();
+      const canRetry =
+        retry &&
+        !state.accessToken &&
+        !state.refreshToken &&
+        (state.restorationStatus === "unreadable" ||
+          state.restorationStatus === "malformed");
+
+      if (!isEligible() || (state.hydrated && !canRetry)) return;
 
       const attempt = ++restorationAttempt;
       const revision = credentialRevision;
       const generation = get().sessionGeneration;
 
-      set({ restorationStatus: "reading" });
+      set({ hydrated: false, restorationStatus: "reading" });
+
+      if (!isEligible()) return;
 
       const result = await readStoredCredentials();
 
       if (
         attempt !== restorationAttempt ||
         revision !== credentialRevision ||
-        generation !== get().sessionGeneration
+        generation !== get().sessionGeneration ||
+        !isEligible()
       ) {
         return;
       }
@@ -375,5 +389,3 @@ export const useAuth = create<AuthState>()((set, get) => {
     logout: () => get().clearSession(),
   };
 });
-
-export const initialAuthRestoration = useAuth.getState().restoreCredentials();

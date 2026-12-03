@@ -9,7 +9,7 @@ import {
 } from "@jest/globals";
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
-import { initialAuthRestoration, useAuth } from "@/src/store/auth";
+import { useAuth } from "@/src/store/auth";
 import { userProfileRecord } from "@/src/store/profile";
 import { useWorkoutSessionStore } from "@/src/store/workoutSessionStore";
 import {
@@ -25,7 +25,12 @@ import axios, {
   type AxiosResponse,
   type InternalAxiosRequestConfig,
 } from "axios";
-import { bootstrapAuth, initializeAuth } from "@/src/services/authBootstrap";
+import {
+  AUTH_INITIALIZATION_TIMEOUT_MS,
+  bootstrapAuth,
+  initializeAuth,
+  retryAuthInitialization,
+} from "@/src/services/authBootstrap";
 import { authBridge } from "@/src/services/authBridge";
 import { loadMyProfile, submitOnboarding } from "@/src/services/profile";
 import { setAuthRuntime } from "@/src/services/authRuntime";
@@ -85,7 +90,7 @@ function waitForAuthState(
   });
 }
 
-beforeAll(async () => {
+beforeAll(() => {
   setAuthRuntime({
     getTokens: () => {
       const state = useAuth.getState();
@@ -104,8 +109,6 @@ beforeAll(async () => {
         : state.setAccessToken(access);
     },
   });
-
-  await initialAuthRestoration;
 });
 
 beforeEach(() => {
@@ -3301,14 +3304,6 @@ describe("central initialization ownership", () => {
         reason: "credentials",
       },
     },
-    {
-      hydrated: false,
-      restorationStatus: "reading",
-      expected: {
-        status: "recovery-required",
-        reason: "credentials",
-      },
-    },
   ] as const)(
     "classifies restoration=$restorationStatus without network or storage mutations",
     async ({ hydrated, restorationStatus, expected }) => {
@@ -3552,6 +3547,132 @@ describe("central initialization ownership", () => {
       attemptId: run.attemptId,
     });
     expect(loadMeApi).not.toHaveBeenCalled();
+    expect(loadMyProfile).not.toHaveBeenCalled();
+  });
+});
+
+describe("bounded initialization and manual retry", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test("times out storage, ignores its late result and coalesces retries", async () => {
+    useAuth.setState({ hydrated: false });
+
+    const pending = deferred<string | null>();
+    jest
+      .mocked(SecureStore.getItemAsync)
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(null);
+
+    const first = initializeAuth();
+
+    await jest.advanceTimersByTimeAsync(AUTH_INITIALIZATION_TIMEOUT_MS);
+    await first.completion;
+
+    expect(useAuth.getState().initialization).toEqual({
+      status: "recovery-required",
+      reason: "timeout",
+      attemptId: first.attemptId,
+    });
+    expect(useAuth.getState().hydrated).toBe(false);
+
+    const afterTimeout = useAuth.getState();
+
+    pending.resolve(
+      JSON.stringify({
+        version: 0,
+        state: {
+          accessToken: "obsolete-access",
+          refreshToken: "obsolete-refresh",
+          user: userA,
+        },
+      }),
+    );
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(useAuth.getState()).toEqual(afterTimeout);
+    expect(authBridge.getAccessToken()).toBeNull();
+    expect(authBridge.getRefreshToken()).toBeNull();
+
+    const retry = retryAuthInitialization();
+    if (!retry) throw new Error("Expected an initialization retry");
+
+    expect(retryAuthInitialization()).toBe(retry);
+    await retry.completion;
+
+    expect(useAuth.getState()).toMatchObject({
+      hydrated: true,
+      initialization: {
+        status: "signed-out",
+        attemptId: retry.attemptId,
+      },
+    });
+    expect(SecureStore.getItemAsync).toHaveBeenCalledTimes(2);
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+    expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
+    expect(retryAuthInitialization()).toBeNull();
+  });
+
+  test("manual retry rereads storage after an unreadable result", async () => {
+    useAuth.setState({ hydrated: false });
+    jest
+      .mocked(SecureStore.getItemAsync)
+      .mockRejectedValueOnce(new Error("Storage unavailable"))
+      .mockResolvedValueOnce(null);
+
+    await initializeAuth().completion;
+
+    expect(useAuth.getState()).toMatchObject({
+      hydrated: true,
+      initialization: {
+        status: "recovery-required",
+        reason: "credentials",
+      },
+    });
+
+    const retry = retryAuthInitialization();
+    if (!retry) throw new Error("Expected an initialization retry");
+
+    await retry.completion;
+
+    expect(SecureStore.getItemAsync).toHaveBeenCalledTimes(2);
+    expect(useAuth.getState().initialization.status).toBe("signed-out");
+  });
+
+  test("a timed-out user request cannot commit or persist its late result", async () => {
+    await seedSession();
+
+    const pending = deferred<Awaited<ReturnType<typeof loadMeApi>>>();
+    jest.mocked(loadMeApi).mockReturnValueOnce(pending.promise);
+
+    const run = initializeAuth();
+
+    await jest.advanceTimersByTimeAsync(AUTH_INITIALIZATION_TIMEOUT_MS);
+    await run.completion;
+
+    expect(loadMeApi).toHaveBeenCalledTimes(1);
+    expect(useAuth.getState().initialization).toMatchObject({
+      status: "recovery-required",
+      reason: "timeout",
+    });
+
+    const afterTimeout = useAuth.getState();
+    const profile = userProfileRecord.getState();
+    const workouts = useWorkoutSessionStore.getState();
+    const writeCount = jest.mocked(SecureStore.setItemAsync).mock.calls.length;
+
+    pending.resolve(response({ ...userA, username: "obsolete-result" }));
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(useAuth.getState()).toEqual(afterTimeout);
+    expect(userProfileRecord.getState()).toEqual(profile);
+    expect(useWorkoutSessionStore.getState()).toEqual(workouts);
+    expect(SecureStore.setItemAsync).toHaveBeenCalledTimes(writeCount);
     expect(loadMyProfile).not.toHaveBeenCalled();
   });
 });
