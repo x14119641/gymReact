@@ -25,7 +25,7 @@ import axios, {
   type AxiosResponse,
   type InternalAxiosRequestConfig,
 } from "axios";
-import { bootstrapAuth } from "@/src/services/authBootstrap";
+import { bootstrapAuth, initializeAuth } from "@/src/services/authBootstrap";
 import { authBridge } from "@/src/services/authBridge";
 import { loadMyProfile, submitOnboarding } from "@/src/services/profile";
 import { setAuthRuntime } from "@/src/services/authRuntime";
@@ -2633,6 +2633,32 @@ describe("credential storage integration", () => {
       await receipt;
     },
   );
+
+  test("central initialization reaches ready while credential storage remains pending", async () => {
+    const native = holdNativeMutation("write");
+    const receipt = track(useAuth.getState().setAccessToken("access-a"));
+
+    await native.started;
+
+    jest.mocked(loadMeApi).mockResolvedValueOnce(response(userA));
+
+    const run = initializeAuth();
+    await track(run.completion);
+
+    const initialization = useAuth.getState().initialization;
+
+    expect(initialization).toEqual({
+      status: "ready",
+      attemptId: run.attemptId,
+    });
+    expect(useAuth.getState().credentialStorage.status).toBe("pending");
+
+    native.succeed();
+    await receipt;
+    await waitForCredentialMutations();
+
+    expect(useAuth.getState().initialization).toEqual(initialization);
+  });
 });
 
 describe("bootstrap shared refresh coordination", () => {
@@ -3195,5 +3221,337 @@ describe("bootstrap child-request refresh eligibility", () => {
         expect(onComplete).not.toHaveBeenCalled();
       },
     );
+  });
+});
+
+describe("central initialization ownership", () => {
+  test("coalesces callers, including synchronous subscribers", async () => {
+    await seedSession();
+    userProfileRecord.getState().clearProfile();
+
+    const profileStarted = deferred<void>();
+    const profileResult = deferred<Awaited<ReturnType<typeof loadMyProfile>>>();
+
+    jest.mocked(loadMeApi).mockResolvedValueOnce(response(userA));
+    jest.mocked(loadMyProfile).mockImplementationOnce(() => {
+      profileStarted.resolve(undefined);
+      return profileResult.promise;
+    });
+
+    let subscriberRun: ReturnType<typeof initializeAuth> | undefined;
+
+    const unsubscribe = useAuth.subscribe((state) => {
+      if (
+        state.initialization.status === "initializing" &&
+        state.initialization.attemptId !== null
+      ) {
+        subscriberRun = initializeAuth();
+      }
+    });
+
+    const first = initializeAuth();
+    unsubscribe();
+
+    const second = initializeAuth();
+
+    expect(second).toBe(first);
+    expect(subscriberRun).toBe(first);
+    expect(useAuth.getState().initialization).toEqual({
+      status: "initializing",
+      attemptId: first.attemptId,
+    });
+
+    await profileStarted.promise;
+
+    expect(initializeAuth()).toBe(first);
+    expect(loadMeApi).toHaveBeenCalledTimes(1);
+    expect(loadMyProfile).toHaveBeenCalledTimes(1);
+
+    profileResult.resolve(null);
+    await first.completion;
+
+    expect(useAuth.getState().initialization).toEqual({
+      status: "ready",
+      attemptId: first.attemptId,
+    });
+
+    // Initialization completion is not an onboarding/navigation decision.
+    expect(userProfileRecord.getState().status).toBe("missing");
+  });
+
+  test.each([
+    {
+      hydrated: true,
+      restorationStatus: "missing",
+      expected: { status: "signed-out" },
+    },
+    {
+      hydrated: true,
+      restorationStatus: "unreadable",
+      expected: {
+        status: "recovery-required",
+        reason: "credentials",
+      },
+    },
+    {
+      hydrated: true,
+      restorationStatus: "malformed",
+      expected: {
+        status: "recovery-required",
+        reason: "credentials",
+      },
+    },
+    {
+      hydrated: false,
+      restorationStatus: "reading",
+      expected: {
+        status: "recovery-required",
+        reason: "credentials",
+      },
+    },
+  ] as const)(
+    "classifies restoration=$restorationStatus without network or storage mutations",
+    async ({ hydrated, restorationStatus, expected }) => {
+      useAuth.setState({ hydrated, restorationStatus });
+
+      const run = initializeAuth();
+      await run.completion;
+
+      expect(useAuth.getState().initialization).toEqual({
+        ...expected,
+        attemptId: run.attemptId,
+      });
+      expect(loadMeApi).not.toHaveBeenCalled();
+      expect(loadMyProfile).not.toHaveBeenCalled();
+      expect(axios.post).not.toHaveBeenCalled();
+      expect(SecureStore.getItemAsync).not.toHaveBeenCalled();
+      expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+      expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
+    },
+  );
+
+  test("records a temporary failure without changing the session", async () => {
+    await seedSession();
+    const before = useAuth.getState();
+
+    jest
+      .mocked(loadMeApi)
+      .mockRejectedValueOnce(new Error("Backend unavailable"));
+
+    const run = initializeAuth();
+    await run.completion;
+
+    expect(useAuth.getState()).toEqual({
+      ...before,
+      initialization: {
+        status: "recovery-required",
+        reason: "user",
+        attemptId: run.attemptId,
+      },
+    });
+    expect(loadMyProfile).not.toHaveBeenCalled();
+  });
+
+  test("cancellation before execution prevents work and cannot cancel a later run", async () => {
+    await seedSession();
+    const generation = useAuth.getState().sessionGeneration;
+
+    const first = initializeAuth();
+    first.cancel();
+    await first.completion;
+
+    expect(loadMeApi).not.toHaveBeenCalled();
+    expect(useAuth.getState().initialization).toEqual({
+      status: "recovery-required",
+      reason: "cancelled",
+      attemptId: first.attemptId,
+    });
+
+    jest.mocked(loadMeApi).mockResolvedValueOnce(response(userA));
+
+    const second = initializeAuth();
+    first.cancel();
+
+    expect(second.attemptId).toBeGreaterThan(first.attemptId);
+    expect(useAuth.getState().initialization).toEqual({
+      status: "initializing",
+      attemptId: second.attemptId,
+    });
+
+    await second.completion;
+
+    expect(useAuth.getState().sessionGeneration).toBe(generation);
+    expect(useAuth.getState().initialization).toEqual({
+      status: "ready",
+      attemptId: second.attemptId,
+    });
+  });
+
+  test.each(["missing", "failure"] as const)(
+    "takes over abandoned profile loading and ignores the old %s",
+    async (outcome) => {
+      await seedSession();
+
+      const profile = userProfileRecord.getState().profile;
+      if (!profile) throw new Error("Expected seeded profile");
+
+      const generation = useAuth.getState().sessionGeneration;
+      userProfileRecord.getState().clearProfile();
+
+      const firstStarted = deferred<void>();
+      const secondStarted = deferred<void>();
+      const firstResult = deferred<Awaited<ReturnType<typeof loadMyProfile>>>();
+      const secondResult =
+        deferred<Awaited<ReturnType<typeof loadMyProfile>>>();
+
+      jest.mocked(loadMeApi).mockResolvedValue(response(userA));
+      jest
+        .mocked(loadMyProfile)
+        .mockImplementationOnce(() => {
+          firstStarted.resolve(undefined);
+          return firstResult.promise;
+        })
+        .mockImplementationOnce(() => {
+          secondStarted.resolve(undefined);
+          return secondResult.promise;
+        });
+
+      const first = initializeAuth();
+      await firstStarted.promise;
+      first.cancel();
+
+      expect(userProfileRecord.getState().status).toBe("loading");
+
+      const second = initializeAuth();
+      await secondStarted.promise;
+      await waitForCredentialMutations();
+
+      const currentAuth = useAuth.getState();
+      const currentProfile = userProfileRecord.getState();
+
+      if (outcome === "missing") {
+        firstResult.resolve(null);
+      } else {
+        firstResult.reject(new Error("Obsolete profile failure"));
+      }
+
+      await first.completion;
+
+      expect(useAuth.getState()).toEqual(currentAuth);
+      expect(userProfileRecord.getState()).toEqual(currentProfile);
+
+      // Old completion must not remove the still-running replacement.
+      expect(initializeAuth()).toBe(second);
+
+      first.cancel();
+      expect(useAuth.getState()).toEqual(currentAuth);
+
+      const updatedProfile = { ...profile, goal: "mobility" };
+      secondResult.resolve(updatedProfile);
+      await second.completion;
+
+      expect(loadMeApi).toHaveBeenCalledTimes(2);
+      expect(loadMyProfile).toHaveBeenCalledTimes(2);
+      expect(useAuth.getState().sessionGeneration).toBe(generation);
+      expect(useAuth.getState().initialization).toEqual({
+        status: "ready",
+        attemptId: second.attemptId,
+      });
+      expect(userProfileRecord.getState()).toMatchObject({
+        status: "ready",
+        profile: updatedProfile,
+      });
+    },
+  );
+
+  test.each(["logout", "replacement"] as const)(
+    "%s invalidates an initialization without waiting for its user request",
+    async (transition) => {
+      await seedSession();
+
+      const started = deferred<void>();
+      const pending = deferred<Awaited<ReturnType<typeof loadMeApi>>>();
+
+      jest.mocked(loadMeApi).mockImplementationOnce(() => {
+        started.resolve(undefined);
+        return pending.promise;
+      });
+
+      const oldRun = initializeAuth();
+      await started.promise;
+
+      if (transition === "logout") {
+        const clearing = useAuth.getState().logout();
+
+        expect(useAuth.getState().initialization).toEqual({
+          status: "signed-out",
+          attemptId: null,
+        });
+
+        await clearing;
+      } else {
+        await loginAsB();
+
+        jest.mocked(loadMeApi).mockResolvedValueOnce(response(userB));
+        jest.mocked(loadMyProfile).mockResolvedValueOnce(null);
+
+        const newRun = initializeAuth();
+        await newRun.completion;
+      }
+
+      await waitForCredentialMutations();
+
+      const currentAuth = useAuth.getState();
+      const currentProfile = userProfileRecord.getState();
+      const currentWorkouts = useWorkoutSessionStore.getState();
+
+      oldRun.cancel();
+      pending.resolve(response(userA));
+      await oldRun.completion;
+      await waitForCredentialMutations();
+
+      expect(useAuth.getState()).toEqual(currentAuth);
+      expect(userProfileRecord.getState()).toEqual(currentProfile);
+      expect(useWorkoutSessionStore.getState()).toEqual(currentWorkouts);
+    },
+  );
+
+  test("cancelling initialization removes its refresh eligibility", async () => {
+    await seedSession();
+    await useAuth.getState().setAccessToken(null);
+
+    const pending = deferred<AxiosResponse>();
+
+    jest.mocked(axios.post).mockReturnValueOnce(pending.promise);
+
+    const run = initializeAuth();
+    // Allow initialization to reach the mocked, still-pending refresh.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    run.cancel();
+
+    const currentAuth = useAuth.getState();
+
+    pending.reject(
+      new AxiosError(
+        "Refresh rejected",
+        "ERR_BAD_REQUEST",
+        undefined,
+        undefined,
+        { ...response({}), status: 401 },
+      ),
+    );
+
+    await run.completion;
+
+    expect(useAuth.getState()).toEqual(currentAuth);
+    expect(useAuth.getState().initialization).toEqual({
+      status: "recovery-required",
+      reason: "cancelled",
+      attemptId: run.attemptId,
+    });
+    expect(loadMeApi).not.toHaveBeenCalled();
+    expect(loadMyProfile).not.toHaveBeenCalled();
   });
 });

@@ -44,6 +44,13 @@ type AuthState = {
   credentialStorage: CredentialStorageState;
   sessionGeneration: number;
 
+  initialization: InitializationState;
+  beginInitialization: (owner: InitializationOwner) => void;
+  finishInitialization: (
+    owner: InitializationOwner,
+    outcome: InitializationOutcome,
+  ) => void;
+
   clearSession: () => Promise<CredentialMutationResult>;
 
   setTokens: (
@@ -65,6 +72,29 @@ type AuthState = {
 
   restoreCredentials: () => Promise<void>;
 };
+
+export type InitializationStage =
+  | "credentials"
+  | "refresh"
+  | "user"
+  | "profile";
+
+export type InitializationOutcome =
+  | { status: "signed-out" }
+  | { status: "ready" }
+  | {
+      status: "recovery-required";
+      reason: InitializationStage | "cancelled";
+    };
+
+export type InitializationOwner = {
+  attemptId: number;
+  sessionGeneration: number;
+};
+
+type InitializationState = {
+  attemptId: number | null;
+} & ({ status: "initializing" } | InitializationOutcome);
 
 export const useAuth = create<AuthState>()((set, get) => {
   let restorationAttempt = 0;
@@ -138,6 +168,47 @@ export const useAuth = create<AuthState>()((set, get) => {
     restorationStatus: "idle",
     credentialStorage: { status: "idle" },
     sessionGeneration: 0,
+    initialization: {
+      status: "initializing",
+      attemptId: null,
+    },
+
+    beginInitialization: (owner) => {
+      const state = get();
+
+      if (
+        state.sessionGeneration !== owner.sessionGeneration ||
+        (state.initialization.attemptId !== null &&
+          owner.attemptId <= state.initialization.attemptId)
+      ) {
+        return;
+      }
+
+      set({
+        initialization: {
+          status: "initializing",
+          attemptId: owner.attemptId,
+        },
+      });
+    },
+    finishInitialization: (owner, outcome) => {
+      const state = get();
+
+      if (
+        state.sessionGeneration !== owner.sessionGeneration ||
+        state.initialization.attemptId !== owner.attemptId ||
+        state.initialization.status !== "initializing"
+      ) {
+        return;
+      }
+
+      set({
+        initialization: {
+          ...outcome,
+          attemptId: owner.attemptId,
+        },
+      });
+    },
 
     restoreCredentials: async () => {
       if (get().hydrated) return;
@@ -289,6 +360,10 @@ export const useAuth = create<AuthState>()((set, get) => {
         accessToken: null,
         refreshToken: null,
         sessionGeneration: state.sessionGeneration + 1,
+        initialization: {
+          status: "signed-out" as const,
+          attemptId: null,
+        },
       }));
 
       userProfileRecord.getState().clearProfile();
