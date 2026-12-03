@@ -48,24 +48,32 @@ export async function requestTokenRefresh(
   return response.data;
 }
 
+type RefreshConsumer = () => boolean;
+
 type RefreshOperation = {
   generation: number;
+  consumers: RefreshConsumer[];
   promise: Promise<string>;
 };
 
 let activeRefresh: RefreshOperation | null = null;
 
-function assertRefreshOwner(generation: number) {
+function assertRefreshOwner(generation: number, consumers: RefreshConsumer[]) {
   if (getTokens().sessionGeneration !== generation) {
     throw new CanceledError("Refresh belongs to an obsolete session");
+  }
+
+  if (!consumers.some((isEligible) => isEligible())) {
+    throw new CanceledError("Refresh has no eligible consumers");
   }
 }
 
 async function refreshForSession(
   baseURL: string,
   generation: number,
+  consumers: RefreshConsumer[],
 ): Promise<string> {
-  assertRefreshOwner(generation);
+  assertRefreshOwner(generation, consumers);
 
   const { refresh, hydrated } = getTokens();
 
@@ -79,7 +87,7 @@ async function refreshForSession(
     refreshedTokens = await requestTokenRefresh(baseURL, refresh);
   } catch (error: unknown) {
     // An obsolete refresh must never clear the replacement session.
-    assertRefreshOwner(generation);
+    assertRefreshOwner(generation, consumers);
 
     if (isAxiosError(error) && error.response?.status === 401) {
       void runtimeLogout();
@@ -88,14 +96,14 @@ async function refreshForSession(
     throw error;
   }
 
-  assertRefreshOwner(generation);
+  assertRefreshOwner(generation, consumers);
 
   void runtimeSetTokens(
     refreshedTokens.access_token,
     refreshedTokens.refresh_token ?? null,
   );
 
-  assertRefreshOwner(generation);
+  assertRefreshOwner(generation, consumers);
 
   return refreshedTokens.access_token;
 }
@@ -103,20 +111,31 @@ async function refreshForSession(
 export function getSessionRefresh(
   baseURL: string,
   generation: number,
+  isEligible: RefreshConsumer = () => true,
 ): Promise<string> {
+  if (getTokens().sessionGeneration !== generation || !isEligible()) {
+    return Promise.reject(
+      new CanceledError("Refresh caller is no longer active"),
+    );
+  }
+
   if (activeRefresh?.generation === generation) {
+    activeRefresh.consumers.push(isEligible);
     return activeRefresh.promise;
   }
 
+  const consumers = [isEligible];
+
   const operation: RefreshOperation = {
     generation,
-    promise: refreshForSession(baseURL, generation),
+    consumers,
+    promise: refreshForSession(baseURL, generation, consumers),
   };
 
   activeRefresh = operation;
 
   operation.promise = operation.promise.finally(() => {
-    // An old refresh may finish after a newer refresh has started.
+    // An old refresh must not remove a newer session's operation.
     if (activeRefresh === operation) {
       activeRefresh = null;
     }

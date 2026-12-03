@@ -1,5 +1,4 @@
-import { isAxiosError } from "axios";
-import { requestTokenRefresh, type RefreshResponse } from "./authRefresh";
+import { getSessionRefresh } from "./authRefresh";
 import { Platform } from "react-native";
 import { useAuth } from "@/src/store/auth";
 import { userProfileRecord } from "@/src/store/profile";
@@ -27,38 +26,9 @@ export async function bootstrapAuth({
     const { accessToken, refreshToken } = useAuth.getState();
 
     if (!accessToken && refreshToken) {
-      let refreshedTokens: RefreshResponse;
-
-      try {
-        refreshedTokens = await requestTokenRefresh(
-          DEFAULT_BASE_URL,
-          refreshToken,
-        );
-      } catch (error: unknown) {
-        if (!isCurrent()) return;
-
-        if (isAxiosError(error) && error.response?.status === 401) {
-          void useAuth.getState().logout();
-        }
-
-        return;
-      }
+      await getSessionRefresh(DEFAULT_BASE_URL, generation, isCurrent);
 
       if (!isCurrent()) return;
-
-      void useAuth
-        .getState()
-        .setTokens(
-          refreshedTokens.access_token,
-          refreshedTokens.refresh_token ?? refreshToken,
-        );
-
-      if (!isCurrent()) return;
-    }
-
-    if (!useAuth.getState().accessToken) {
-      userProfileRecord.getState().clearProfile();
-      return;
     }
 
     await useAuth.getState().loadMe();
@@ -74,8 +44,8 @@ export async function bootstrapAuth({
   } catch {
     if (!isCurrent()) return;
 
-    // End this attempt without clearing the session.
-    // User/profile failures are not refresh credential rejection.
+    // Refresh credential rejection is handled by the shared coordinator.
+    // Other failures end this attempt without clearing the session.
   } finally {
     if (isCurrent()) {
       onComplete();

@@ -2,7 +2,6 @@ import {
   AxiosError,
   CanceledError,
   create,
-  isAxiosError,
   type InternalAxiosRequestConfig,
 } from "axios";
 import { Platform } from "react-native";
@@ -118,7 +117,11 @@ api.interceptors.response.use(
 
     // Another request may already have refreshed this session.
     if (!canRetryWithCurrentToken) {
-      await getSessionRefresh(DEFAULT_BASE_URL, generation);
+      await getSessionRefresh(
+        DEFAULT_BASE_URL,
+        generation,
+        () => !original.signal?.aborted && !original.cancelToken?.reason,
+      );
     }
 
     if (getTokens().sessionGeneration !== generation) {

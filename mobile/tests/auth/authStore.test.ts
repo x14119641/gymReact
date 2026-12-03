@@ -21,6 +21,7 @@ import {
 import axios, {
   AxiosError,
   AxiosHeaders,
+  isCancel,
   type AxiosResponse,
   type InternalAxiosRequestConfig,
 } from "axios";
@@ -2570,4 +2571,338 @@ describe("credential storage integration", () => {
     await receipt;
     await waitForCredentialMutations();
   });
+  test.each(["success", "rejection"] as const)(
+    "shared refresh %s settles while durable storage remains blocked",
+    async (outcome) => {
+      await useAuth.getState().setAccessToken(null);
+
+      const native = holdNativeMutation("write");
+      const receipt = track(useAuth.getState().setAccessToken(null));
+
+      await native.started;
+
+      const pending = deferred<AxiosResponse>();
+      jest.mocked(axios.post).mockReturnValueOnce(pending.promise);
+      jest.mocked(loadMeApi).mockResolvedValueOnce(response(userA));
+
+      api.defaults.adapter = async (config) => {
+        if (config.headers.get("Authorization") !== "Bearer shared-access") {
+          throw unauthorizedRequest(config);
+        }
+
+        return { ...response(userA), config };
+      };
+
+      const run = beginBootstrap();
+      const results = track(
+        Promise.allSettled([run.completion, api.get("/shared-refresh")]),
+      );
+
+      await new Promise<void>((resolve) => setImmediate(resolve));
+
+      if (outcome === "success") {
+        pending.resolve(response({ access_token: "shared-access" }));
+      } else {
+        pending.reject(unauthorizedRequest({ headers: new AxiosHeaders() }));
+      }
+
+      const settled = await results;
+
+      expect(axios.post).toHaveBeenCalledTimes(1);
+      expect(settled.map((result) => result.status)).toEqual([
+        "fulfilled",
+        outcome === "success" ? "fulfilled" : "rejected",
+      ]);
+
+      expect(run.onComplete).toHaveBeenCalledTimes(
+        outcome === "success" ? 1 : 0,
+      );
+      expect(useAuth.getState().credentialStorage).toMatchObject({
+        status: "pending",
+        operation: outcome === "success" ? "write" : "clear",
+      });
+
+      if (outcome === "success") {
+        expect(useAuth.getState().accessToken).toBe("shared-access");
+      } else {
+        expectSessionCleared();
+      }
+
+      // Only release native storage after both callers have settled.
+      native.succeed();
+      await receipt;
+    },
+  );
+});
+
+describe("bootstrap shared refresh coordination", () => {
+  type Outcome = "success" | "rejection" | "temporary";
+
+  const originalAdapter = api.defaults.adapter;
+
+  function startBootstrap() {
+    let cancelled = false;
+    const onComplete = jest.fn();
+
+    const completion = bootstrapAuth({
+      generation: useAuth.getState().sessionGeneration,
+      isCancelled: () => cancelled,
+      onComplete,
+    });
+
+    return {
+      completion,
+      onComplete,
+      cancel: () => {
+        cancelled = true;
+      },
+    };
+  }
+
+  function unauthorized(config: InternalAxiosRequestConfig) {
+    return new AxiosError(
+      "Unauthorized",
+      "ERR_BAD_REQUEST",
+      config,
+      undefined,
+      { ...response({}), config, status: 401 },
+    );
+  }
+
+  function holdRefresh(outcome: Outcome) {
+    const pending = deferred<AxiosResponse>();
+
+    const failure =
+      outcome === "rejection"
+        ? unauthorized({ headers: new AxiosHeaders() })
+        : new AxiosError("Network error", "ERR_NETWORK");
+
+    jest.mocked(axios.post).mockReturnValueOnce(pending.promise);
+
+    return {
+      failure,
+      finish: () => {
+        if (outcome === "success") {
+          pending.resolve(response({ access_token: "shared-access" }));
+        } else {
+          pending.reject(failure);
+        }
+      },
+    };
+  }
+
+  async function flushRequests() {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+
+  beforeEach(async () => {
+    await seedSession();
+    await useAuth.getState().setAccessToken(null);
+
+    jest.mocked(loadMeApi).mockResolvedValue(response(userA));
+  });
+
+  afterEach(() => {
+    api.defaults.adapter = originalAdapter;
+  });
+
+  describe.each(["success", "rejection", "temporary"] as const)(
+    "%s",
+    (outcome) => {
+      test.each([
+        { cancelFirst: false, cancelSecond: false },
+        { cancelFirst: true, cancelSecond: false },
+        { cancelFirst: false, cancelSecond: true },
+        { cancelFirst: true, cancelSecond: true },
+      ])(
+        "overlap: first cancelled=$cancelFirst, second cancelled=$cancelSecond",
+        async ({ cancelFirst, cancelSecond }) => {
+          const refresh = holdRefresh(outcome);
+          const apply = jest.spyOn(useAuth.getState(), "setAccessToken");
+          const logout = jest.spyOn(useAuth.getState(), "logout");
+
+          const before = useAuth.getState();
+          const beforeProfile = userProfileRecord.getState();
+          const beforeWorkouts = useWorkoutSessionStore.getState();
+
+          const first = startBootstrap();
+          if (cancelFirst) first.cancel();
+
+          // A new caller can join even after the first has cancelled.
+          const second = startBootstrap();
+          if (cancelSecond) second.cancel();
+
+          const callsWhilePending = jest.mocked(axios.post).mock.calls.length;
+
+          refresh.finish();
+
+          await Promise.all([first.completion, second.completion]);
+          await waitForCredentialMutations();
+
+          const eligibleCount = Number(!cancelFirst) + Number(!cancelSecond);
+
+          expect(callsWhilePending).toBe(1);
+          expect(axios.post).toHaveBeenCalledTimes(1);
+
+          expect(first.onComplete).toHaveBeenCalledTimes(
+            !cancelFirst && outcome !== "rejection" ? 1 : 0,
+          );
+          expect(second.onComplete).toHaveBeenCalledTimes(
+            !cancelSecond && outcome !== "rejection" ? 1 : 0,
+          );
+
+          expect(apply).toHaveBeenCalledTimes(
+            eligibleCount > 0 && outcome === "success" ? 1 : 0,
+          );
+          expect(logout).toHaveBeenCalledTimes(
+            eligibleCount > 0 && outcome === "rejection" ? 1 : 0,
+          );
+          expect(loadMeApi).toHaveBeenCalledTimes(
+            outcome === "success" ? eligibleCount : 0,
+          );
+
+          if (eligibleCount === 0 || outcome === "temporary") {
+            expect(useAuth.getState()).toEqual(before);
+            expect(userProfileRecord.getState()).toEqual(beforeProfile);
+            expect(useWorkoutSessionStore.getState()).toEqual(beforeWorkouts);
+          } else if (outcome === "rejection") {
+            expectSessionCleared();
+            expect(useAuth.getState().sessionGeneration).toBe(
+              before.sessionGeneration + 1,
+            );
+          } else {
+            expect(useAuth.getState()).toMatchObject({
+              accessToken: "shared-access",
+              refreshToken: "refresh-a",
+              sessionGeneration: before.sessionGeneration,
+            });
+          }
+        },
+      );
+
+      test.each([
+        { first: "bootstrap", change: "keep" },
+        { first: "bootstrap", change: "cancel-bootstrap" },
+        { first: "api", change: "cancel-bootstrap" },
+        { first: "bootstrap", change: "cancel-all" },
+        { first: "bootstrap", change: "replace" },
+      ] as const)(
+        "API sharing: $first starts, then $change",
+        async ({ first, change }) => {
+          const refresh = holdRefresh(outcome);
+          const controller = new AbortController();
+          const apply = jest.spyOn(useAuth.getState(), "setAccessToken");
+          const logout = jest.spyOn(useAuth.getState(), "logout");
+
+          const adapter = jest.fn(
+            async (config: InternalAxiosRequestConfig) => {
+              if (
+                config.headers.get("Authorization") !== "Bearer shared-access"
+              ) {
+                throw unauthorized(config);
+              }
+
+              return { ...response(userA), config };
+            },
+          );
+
+          api.defaults.adapter = adapter;
+
+          const startRequest = () =>
+            Promise.allSettled([
+              api.get("/shared-refresh", {
+                signal: controller.signal,
+              }),
+            ]);
+
+          let run: ReturnType<typeof startBootstrap>;
+          let request: ReturnType<typeof startRequest>;
+
+          if (first === "api") {
+            request = startRequest();
+            await flushRequests();
+            run = startBootstrap();
+          } else {
+            run = startBootstrap();
+            request = startRequest();
+          }
+
+          await flushRequests();
+
+          if (change !== "keep") run.cancel();
+          if (change === "cancel-all") controller.abort();
+          if (change === "replace") await loginAsB();
+
+          const currentAuth = useAuth.getState();
+          const currentProfile = userProfileRecord.getState();
+          const currentWorkouts = useWorkoutSessionStore.getState();
+          const userCalls = jest.mocked(loadMeApi).mock.calls.length;
+          const callsWhilePending = jest.mocked(axios.post).mock.calls.length;
+
+          refresh.finish();
+
+          const [result] = await request;
+          await run.completion;
+          await waitForCredentialMutations();
+
+          expect(callsWhilePending).toBe(1);
+          expect(axios.post).toHaveBeenCalledTimes(1);
+
+          const eligible = change !== "cancel-all" && change !== "replace";
+
+          expect(apply).toHaveBeenCalledTimes(
+            eligible && outcome === "success" ? 1 : 0,
+          );
+          expect(logout).toHaveBeenCalledTimes(
+            eligible && outcome === "rejection" ? 1 : 0,
+          );
+          expect(run.onComplete).toHaveBeenCalledTimes(
+            change === "keep" && outcome !== "rejection" ? 1 : 0,
+          );
+          expect(loadMeApi).toHaveBeenCalledTimes(
+            userCalls + (change === "keep" && outcome === "success" ? 1 : 0),
+          );
+
+          if (!eligible) {
+            expect(result.status).toBe("rejected");
+            if (result.status === "rejected") {
+              expect(isCancel(result.reason)).toBe(true);
+            }
+
+            expect(useAuth.getState()).toEqual(currentAuth);
+            expect(userProfileRecord.getState()).toEqual(currentProfile);
+            expect(useWorkoutSessionStore.getState()).toEqual(currentWorkouts);
+            expect(adapter).toHaveBeenCalledTimes(1);
+          } else if (outcome === "success") {
+            expect(result.status).toBe("fulfilled");
+            expect(adapter).toHaveBeenCalledTimes(2);
+            expect(useAuth.getState()).toMatchObject({
+              accessToken: "shared-access",
+              refreshToken: "refresh-a",
+              sessionGeneration: currentAuth.sessionGeneration,
+            });
+          } else {
+            expect(result).toEqual({
+              status: "rejected",
+              reason: refresh.failure,
+            });
+            expect(adapter).toHaveBeenCalledTimes(1);
+
+            if (outcome === "rejection") {
+              expectSessionCleared();
+              expect(useAuth.getState().sessionGeneration).toBe(
+                currentAuth.sessionGeneration + 1,
+              );
+            } else {
+              expect(useAuth.getState()).toEqual(currentAuth);
+              expect(userProfileRecord.getState()).toEqual(currentProfile);
+              expect(useWorkoutSessionStore.getState()).toEqual(
+                currentWorkouts,
+              );
+            }
+          }
+        },
+      );
+    },
+  );
 });
