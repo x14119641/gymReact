@@ -31,7 +31,7 @@ export async function bootstrapAuth({
       if (!isCurrent()) return;
     }
 
-    await useAuth.getState().loadMe();
+    await useAuth.getState().loadMe(isCurrent);
 
     if (!isCurrent()) return;
     if (!useAuth.getState().accessToken) return;
@@ -39,7 +39,7 @@ export async function bootstrapAuth({
     const profileStatus = userProfileRecord.getState().status;
 
     if (profileStatus === "idle" || profileStatus === "error") {
-      await userProfileRecord.getState().loadProfileMe();
+      await userProfileRecord.getState().loadProfileMe(isCurrent);
     }
   } catch {
     if (!isCurrent()) return;

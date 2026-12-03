@@ -11,7 +11,7 @@ type ProfileRecordState = {
   profile: ProfileUserRecord | null;
   error: string | null;
 
-  loadProfileMe: () => Promise<void>;
+  loadProfileMe: (isEligible?: () => boolean) => Promise<void>;
   clearProfile: () => void;
   completeOnboarding: (answers: OnboardingAnswers) => Promise<void>;
 };
@@ -23,17 +23,22 @@ export const userProfileRecord = create<ProfileRecordState>()((set, get) => ({
 
   clearProfile: () => set({ status: "idle", profile: null, error: null }),
 
-  loadProfileMe: async () => {
+  loadProfileMe: async (isEligible = () => true) => {
     const { access, hydrated, sessionGeneration: generation } = getTokens();
 
-    if (!hydrated || !access) return;
+    const canCommit = () =>
+      getTokens().sessionGeneration === generation && isEligible();
+
+    if (!hydrated || !access || !canCommit()) return;
 
     set({ status: "loading", error: null });
+
+    if (!canCommit()) return;
 
     try {
       const res = await loadMyProfile();
 
-      if (getTokens().sessionGeneration !== generation) return;
+      if (!canCommit()) return;
 
       const isMissing =
         res == null ||
@@ -48,7 +53,7 @@ export const userProfileRecord = create<ProfileRecordState>()((set, get) => ({
 
       set({ status: "ready", profile: res });
     } catch (error: unknown) {
-      if (getTokens().sessionGeneration !== generation) return;
+      if (!canCommit()) return;
 
       set({
         status: "error",

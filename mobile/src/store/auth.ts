@@ -60,7 +60,7 @@ type AuthState = {
     password: string,
   ) => Promise<void>;
 
-  loadMe: () => Promise<void>;
+  loadMe: (isEligible?: () => boolean) => Promise<void>;
   logout: () => Promise<CredentialMutationResult>;
 
   restoreCredentials: () => Promise<void>;
@@ -206,27 +206,33 @@ export const useAuth = create<AuthState>()((set, get) => {
       return persistCredentials("write");
     },
 
-    loadMe: async () => {
+    loadMe: async (isEligible = () => true) => {
       const { accessToken: token, sessionGeneration: generation } = get();
 
-      if (!token) return;
+      const canCommit = () =>
+        get().sessionGeneration === generation && isEligible();
+
+      if (!token || !canCommit()) return;
 
       let res: Awaited<ReturnType<typeof loadMeApi>>;
 
       try {
         res = await loadMeApi();
       } catch (error: unknown) {
-        if (get().sessionGeneration !== generation) return;
+        if (!canCommit()) return;
 
         throw error;
       }
 
-      if (get().sessionGeneration !== generation) return;
+      if (!canCommit()) return;
 
       set({
         ...supersedeRestoration(),
         user: res.data,
       });
+
+      // Store subscribers may synchronously invalidate this operation.
+      if (!canCommit()) return;
 
       // User loading finishes independently of durable storage.
       void persistCredentials("write");

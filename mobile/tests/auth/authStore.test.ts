@@ -2906,3 +2906,198 @@ describe("bootstrap shared refresh coordination", () => {
     },
   );
 });
+
+describe("bootstrap result commit ownership", () => {
+  beforeEach(async () => {
+    await seedSession();
+
+    jest.mocked(SecureStore.setItemAsync).mockClear();
+    jest.mocked(SecureStore.deleteItemAsync).mockClear();
+  });
+
+  test("ineligible loaders do not request, change state or persist", async () => {
+    const beforeAuth = useAuth.getState();
+    const beforeProfile = userProfileRecord.getState();
+
+    await useAuth.getState().loadMe(() => false);
+    await userProfileRecord.getState().loadProfileMe(() => false);
+
+    expect(loadMeApi).not.toHaveBeenCalled();
+    expect(loadMyProfile).not.toHaveBeenCalled();
+    expect(useAuth.getState()).toEqual(beforeAuth);
+    expect(userProfileRecord.getState()).toEqual(beforeProfile);
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+    expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
+  });
+
+  test.each(["success", "failure"] as const)(
+    "cancelled bootstrap user %s cannot overwrite a newer same-session result",
+    async (outcome) => {
+      const generation = useAuth.getState().sessionGeneration;
+      const pending = deferred<Awaited<ReturnType<typeof loadMeApi>>>();
+
+      jest.mocked(loadMeApi).mockReturnValueOnce(pending.promise);
+
+      let cancelled = false;
+      const onComplete = jest.fn();
+
+      const oldRun = bootstrapAuth({
+        generation,
+        isCancelled: () => cancelled,
+        onComplete,
+      });
+
+      cancelled = true;
+
+      const updatedUser = {
+        ...userA,
+        username: "updated-account-a",
+      };
+
+      jest.mocked(loadMeApi).mockResolvedValueOnce(response(updatedUser));
+
+      const newerRun = beginBootstrap();
+      await newerRun.completion;
+      await waitForCredentialMutations();
+
+      const currentAuth = useAuth.getState();
+      const currentProfile = userProfileRecord.getState();
+      const currentWorkouts = useWorkoutSessionStore.getState();
+      const writeCount = jest.mocked(SecureStore.setItemAsync).mock.calls
+        .length;
+
+      if (outcome === "success") {
+        pending.resolve(
+          response({
+            ...userA,
+            username: "obsolete-account-a",
+          }),
+        );
+      } else {
+        pending.reject(new Error("Old user request failed"));
+      }
+
+      await oldRun;
+      await waitForCredentialMutations();
+
+      expect(useAuth.getState()).toEqual(currentAuth);
+      expect(useAuth.getState().user).toEqual(updatedUser);
+      expect(useAuth.getState().sessionGeneration).toBe(generation);
+      expect(userProfileRecord.getState()).toEqual(currentProfile);
+      expect(useWorkoutSessionStore.getState()).toEqual(currentWorkouts);
+      expect(SecureStore.setItemAsync).toHaveBeenCalledTimes(writeCount);
+      expect(loadMeApi).toHaveBeenCalledTimes(2);
+      expect(loadMyProfile).not.toHaveBeenCalled();
+      expect(onComplete).not.toHaveBeenCalled();
+      expect(newerRun.onComplete).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test.each(["success", "missing", "failure"] as const)(
+    "cancelled bootstrap profile %s cannot overwrite a newer same-session result",
+    async (outcome) => {
+      const generation = useAuth.getState().sessionGeneration;
+      const oldProfile = userProfileRecord.getState().profile;
+      if (!oldProfile) throw new Error("Expected seeded profile");
+
+      userProfileRecord.getState().clearProfile();
+
+      const started = deferred<void>();
+      const pending = deferred<Awaited<ReturnType<typeof loadMyProfile>>>();
+
+      jest.mocked(loadMeApi).mockResolvedValueOnce(response(userA));
+      jest.mocked(loadMyProfile).mockImplementationOnce(() => {
+        started.resolve(undefined);
+        return pending.promise;
+      });
+
+      let cancelled = false;
+      const onComplete = jest.fn();
+
+      const oldRun = bootstrapAuth({
+        generation,
+        isCancelled: () => cancelled,
+        onComplete,
+      });
+
+      await started.promise;
+      cancelled = true;
+
+      const updatedProfile = {
+        ...oldProfile,
+        goal: "mobility",
+      };
+
+      jest.mocked(loadMyProfile).mockResolvedValueOnce(updatedProfile);
+
+      await userProfileRecord.getState().loadProfileMe();
+      await waitForCredentialMutations();
+
+      const currentAuth = useAuth.getState();
+      const currentProfile = userProfileRecord.getState();
+      const currentWorkouts = useWorkoutSessionStore.getState();
+      const writeCount = jest.mocked(SecureStore.setItemAsync).mock.calls
+        .length;
+
+      if (outcome === "failure") {
+        pending.reject(new Error("Old profile request failed"));
+      } else {
+        pending.resolve(outcome === "missing" ? null : oldProfile);
+      }
+
+      await oldRun;
+      await waitForCredentialMutations();
+
+      expect(useAuth.getState()).toEqual(currentAuth);
+      expect(useAuth.getState().sessionGeneration).toBe(generation);
+      expect(userProfileRecord.getState()).toEqual(currentProfile);
+      expect(userProfileRecord.getState()).toMatchObject({
+        status: "ready",
+        profile: updatedProfile,
+        error: null,
+      });
+      expect(useWorkoutSessionStore.getState()).toEqual(currentWorkouts);
+      expect(SecureStore.setItemAsync).toHaveBeenCalledTimes(writeCount);
+      expect(loadMyProfile).toHaveBeenCalledTimes(2);
+      expect(onComplete).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each(["user", "profile"] as const)(
+    "ignores a %s error after its caller becomes ineligible",
+    async (stage) => {
+      const pendingUser = deferred<Awaited<ReturnType<typeof loadMeApi>>>();
+      const pendingProfile =
+        deferred<Awaited<ReturnType<typeof loadMyProfile>>>();
+
+      jest.mocked(loadMeApi).mockReturnValueOnce(pendingUser.promise);
+      jest.mocked(loadMyProfile).mockReturnValueOnce(pendingProfile.promise);
+
+      let eligible = true;
+
+      const completion =
+        stage === "user"
+          ? useAuth.getState().loadMe(() => eligible)
+          : userProfileRecord.getState().loadProfileMe(() => eligible);
+
+      const beforeAuth = useAuth.getState();
+      const beforeProfile = userProfileRecord.getState();
+
+      eligible = false;
+
+      const failure = new Error("Obsolete request failed");
+
+      if (stage === "user") {
+        pendingUser.reject(failure);
+      } else {
+        pendingProfile.reject(failure);
+      }
+
+      await expect(completion).resolves.toBeUndefined();
+
+      expect(useAuth.getState()).toEqual(beforeAuth);
+      expect(userProfileRecord.getState()).toEqual(beforeProfile);
+      expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+    },
+  );
+});
