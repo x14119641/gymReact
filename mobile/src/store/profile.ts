@@ -3,6 +3,7 @@ import type { ProfileUserRecord } from "@/src/types/user";
 import { loadMyProfile, submitOnboarding } from "../services/profile";
 import { getTokens } from "../services/authRuntime";
 import type { OnboardingAnswers } from "../features/onboarding/model/types";
+import type { ProfileAvailability } from "../services/authReadiness";
 
 type ProfileStatus = "idle" | "loading" | "ready" | "missing" | "error";
 
@@ -10,6 +11,7 @@ type ProfileRecordState = {
   status: ProfileStatus;
   profile: ProfileUserRecord | null;
   error: string | null;
+  availability: ProfileAvailability;
 
   loadProfileMe: (isEligible?: () => boolean) => Promise<void>;
   clearProfile: () => void;
@@ -20,9 +22,15 @@ export const userProfileRecord = create<ProfileRecordState>()((set, get) => ({
   status: "idle",
   profile: null,
   error: null,
+  availability: "unknown",
 
-  clearProfile: () => set({ status: "idle", profile: null, error: null }),
-
+  clearProfile: () =>
+    set({
+      status: "idle",
+      availability: "unknown",
+      profile: null,
+      error: null,
+    }),
   loadProfileMe: async (isEligible = () => true) => {
     const { access, hydrated, sessionGeneration: generation } = getTokens();
 
@@ -40,18 +48,32 @@ export const userProfileRecord = create<ProfileRecordState>()((set, get) => ({
 
       if (!canCommit()) return;
 
-      const isMissing =
-        res == null ||
-        (typeof res === "object" &&
-          !Array.isArray(res) &&
-          Object.keys(res).length === 0);
-
-      if (isMissing) {
-        set({ status: "missing", profile: null });
+      // The current backend explicitly returns JSON null for no profile.
+      if (res === null) {
+        set({
+          status: "missing",
+          availability: "missing",
+          profile: null,
+        });
         return;
       }
 
-      set({ status: "ready", profile: res });
+      if (
+        typeof res !== "object" ||
+        Array.isArray(res) ||
+        typeof res.goal !== "string" ||
+        typeof res.days_per_week !== "string" ||
+        typeof res.experience_level !== "string" ||
+        typeof res.session_length !== "string"
+      ) {
+        throw new Error("Invalid profile response");
+      }
+
+      set({
+        status: "ready",
+        availability: "present",
+        profile: res,
+      });
     } catch (error: unknown) {
       if (!canCommit()) return;
 

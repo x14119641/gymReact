@@ -5,6 +5,7 @@ import {
   writeStoredCredentials,
   type CredentialMutationResult,
   type CredentialReadResult,
+  isCachedUser,
 } from "../services/credentialStorage";
 import {
   loadMe as loadMeApi,
@@ -15,6 +16,8 @@ import { authBridge } from "../services/authBridge";
 import type { User } from "@/src/types/user";
 import { userProfileRecord } from "./profile";
 import { useWorkoutSessionStore } from "./workoutSessionStore";
+import { selectAccountId } from "../services/authReadiness";
+import { initializeAuth } from "../services/authBootstrap";
 
 type RestorationStatus = "idle" | "reading" | CredentialReadResult["status"];
 
@@ -87,8 +90,9 @@ export type InitializationOutcome =
   | { status: "ready" }
   | {
       status: "recovery-required";
-      reason: InitializationStage | "cancelled" | "timeout";
-    };
+      reason: InitializationStage | "identity" | "cancelled" | "timeout";
+    }
+  | { status: "offline" };
 
 export type InitializationOwner = {
   attemptId: number;
@@ -311,6 +315,34 @@ export const useAuth = create<AuthState>()((set, get) => {
 
       if (!canCommit()) return;
 
+      const expectedAccountId = selectAccountId(get());
+
+      if (
+        !isCachedUser(res.data) ||
+        (expectedAccountId !== null && res.data.id !== expectedAccountId)
+      ) {
+        // Preserve credentials for explicit verification, but invalidate
+        // all work and cached data belonging to the previous identity.
+        set((state) => ({
+          user: null,
+          sessionGeneration: state.sessionGeneration + 1,
+          initialization: {
+            status: "recovery-required",
+            reason: "identity",
+            attemptId: null,
+          } as const,
+        }));
+
+        userProfileRecord.getState().clearProfile();
+        useWorkoutSessionStore.getState().resetWorkout();
+
+        if (get().sessionGeneration === generation + 1) {
+          void persistCredentials("write");
+        }
+
+        throw new Error("Unable to verify account identity");
+      }
+
       set({
         ...supersedeRestoration(),
         user: res.data,
@@ -336,7 +368,7 @@ export const useAuth = create<AuthState>()((set, get) => {
 
         if (get().sessionGeneration !== generation) return;
 
-        await get().loadMe();
+        await initializeAuth().completion;
       } catch (error: unknown) {
         if (get().sessionGeneration !== generation) return;
 

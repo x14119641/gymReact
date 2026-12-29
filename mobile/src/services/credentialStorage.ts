@@ -28,7 +28,7 @@ function isToken(value: unknown): value is string | null {
   );
 }
 
-function isCachedUser(value: unknown): value is User {
+export function isCachedUser(value: unknown): value is User {
   return (
     isRecord(value) &&
     typeof value.id === "number" &&

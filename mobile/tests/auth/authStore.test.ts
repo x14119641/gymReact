@@ -40,6 +40,10 @@ import {
   readStoredCredentials,
   waitForCredentialMutations,
 } from "@/src/services/credentialStorage";
+import {
+  getAuthDestination,
+  selectAccountId,
+} from "@/src/services/authReadiness";
 
 jest.mock("expo-secure-store", () => ({
   getItemAsync: jest.fn(async () => null),
@@ -116,7 +120,7 @@ beforeEach(() => {
   jest.mocked(loginApi).mockReset();
   jest.mocked(registerApi).mockReset();
   jest.mocked(loadMeApi).mockReset();
-  jest.mocked(loadMyProfile).mockReset();
+  jest.mocked(loadMyProfile).mockReset().mockResolvedValue(null);
   jest.mocked(submitOnboarding).mockReset();
   jest
     .spyOn(axios, "post")
@@ -173,6 +177,7 @@ async function seedSession() {
 
   userProfileRecord.setState({
     status: "ready",
+    availability: "present",
     profile: {
       goal: "strength",
       days_per_week: "3",
@@ -470,7 +475,7 @@ describe("authentication session ownership", () => {
 
     expect(useAuth.getState().user).toEqual(userB);
     expect(userProfileRecord.getState()).toMatchObject({
-      status: "idle",
+      status: "missing",
       profile: null,
       error: null,
     });
@@ -541,6 +546,7 @@ describe("authentication session ownership", () => {
           // Give the replacement account a distinct profile.
           userProfileRecord.setState({
             status: "ready",
+            availability: "present",
             profile: {
               ...oldProfile!,
               goal: "mobility",
@@ -620,7 +626,7 @@ describe("authentication session ownership", () => {
 
         await expect(completion).resolves.toBeUndefined();
 
-        expect(loadMyProfile).not.toHaveBeenCalled();
+        expect(loadMyProfile).toHaveBeenCalledTimes(1);
         expect(useAuth.getState()).toEqual(currentAuth);
         expect(userProfileRecord.getState()).toEqual(currentProfile);
       },
@@ -795,7 +801,7 @@ describe("bootstrap session ownership", () => {
     await oldRun.completion;
 
     expect(useAuth.getState()).toEqual(current);
-    expect(loadMyProfile).not.toHaveBeenCalled();
+    expect(loadMyProfile).toHaveBeenCalledTimes(1);
     expect(oldRun.onComplete).not.toHaveBeenCalled();
   });
 
@@ -823,7 +829,7 @@ describe("bootstrap session ownership", () => {
 
     expect(useAuth.getState()).toEqual(current);
     expect(userProfileRecord.getState()).toMatchObject({
-      status: "idle",
+      status: "missing",
       profile: null,
       error: null,
     });
@@ -1091,13 +1097,17 @@ describe("loadMe failure recovery", () => {
 
     await expect(
       useAuth.getState().doLogin("account-a", "password"),
-    ).rejects.toBe(failure);
+    ).resolves.toBeUndefined();
 
     expect(useAuth.getState()).toMatchObject({
       accessToken: "access-a",
       refreshToken: "refresh-a",
       user: null,
       sessionGeneration: generation + 1,
+    });
+    expect(useAuth.getState().initialization).toMatchObject({
+      status: "recovery-required",
+      reason: "user",
     });
     expect(authBridge.getAccessToken()).toBe("access-a");
     expect(authBridge.getRefreshToken()).toBe("refresh-a");
@@ -1250,6 +1260,7 @@ describe("bootstrap failure recovery", () => {
         // Make the existing profile eligible for reloading.
         userProfileRecord.setState({
           status: "error",
+          availability: "present",
           error: "Previous profile failure",
         });
 
@@ -1362,7 +1373,9 @@ describe("bootstrap failure recovery", () => {
       expect(authBridge.getAccessToken()).toBe(currentAuth.accessToken);
       expect(authBridge.getRefreshToken()).toBe(currentAuth.refreshToken);
       expect(loadMeApi).toHaveBeenCalledTimes(userCalls);
-      expect(loadMyProfile).not.toHaveBeenCalled();
+      expect(loadMyProfile).toHaveBeenCalledTimes(
+        change === "account replacement" ? 1 : 0,
+      );
     },
   );
 });
@@ -2202,6 +2215,7 @@ describe("credential storage integration", () => {
         (state) =>
           state.accessToken === "access-b" &&
           state.user?.id === userB.id &&
+          state.initialization.status === "ready" &&
           state.credentialStorage.status === "pending" &&
           state.credentialStorage.operation === "write",
       );
@@ -3657,8 +3671,7 @@ describe("bounded initialization and manual retry", () => {
 
     expect(loadMeApi).toHaveBeenCalledTimes(1);
     expect(useAuth.getState().initialization).toMatchObject({
-      status: "recovery-required",
-      reason: "timeout",
+      status: "offline",
     });
 
     const afterTimeout = useAuth.getState();
@@ -3675,4 +3688,110 @@ describe("bounded initialization and manual retry", () => {
     expect(SecureStore.setItemAsync).toHaveBeenCalledTimes(writeCount);
     expect(loadMyProfile).not.toHaveBeenCalled();
   });
+});
+
+describe("account and profile readiness", () => {
+  test.each([userB, { ...userA, id: 0 }])(
+    "rejects a mismatched or invalid identity and clears account data",
+    async (receivedUser) => {
+      await seedSession();
+      const before = useAuth.getState();
+
+      jest.mocked(loadMeApi).mockResolvedValueOnce(response(receivedUser));
+      await initializeAuth().completion;
+
+      expect(useAuth.getState()).toMatchObject({
+        user: null,
+        accessToken: before.accessToken,
+        refreshToken: before.refreshToken,
+        sessionGeneration: before.sessionGeneration + 1,
+        initialization: {
+          status: "recovery-required",
+          reason: "identity",
+        },
+      });
+      expect(selectAccountId(useAuth.getState())).toBeNull();
+      expect(userProfileRecord.getState().availability).toBe("unknown");
+      expect(useWorkoutSessionStore.getState()).toMatchObject({
+        activeSession: null,
+        sessions: [],
+      });
+      expect(loadMyProfile).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    { cached: true, forbidden: false, expected: "offline" },
+    { cached: false, forbidden: false, expected: "recovery-required" },
+    { cached: true, forbidden: true, expected: "recovery-required" },
+  ])("offline eligibility: %j", async ({ cached, forbidden, expected }) => {
+    await seedSession();
+    if (!cached) useAuth.setState({ user: null });
+
+    const failure = forbidden
+      ? new AxiosError("Forbidden", "ERR_BAD_REQUEST", undefined, undefined, {
+          ...response({}),
+          status: 403,
+        })
+      : new AxiosError("Network unavailable", "ERR_NETWORK");
+
+    jest.mocked(loadMeApi).mockRejectedValueOnce(failure);
+    await initializeAuth().completion;
+
+    expect(useAuth.getState().initialization.status).toBe(expected);
+    expect(getAuthDestination(useAuth.getState(), "unknown")).toBe(
+      expected === "offline" ? "tabs" : "recovery",
+    );
+  });
+
+  test.each([
+    { result: null, availability: "missing", destination: "onboarding" },
+    { result: {}, availability: "unknown", destination: "recovery" },
+  ])("profile classification: %j", async (entry) => {
+    await seedSession();
+    userProfileRecord.getState().clearProfile();
+    jest.mocked(loadMeApi).mockResolvedValueOnce(response(userA));
+    jest.mocked(loadMyProfile).mockResolvedValueOnce(entry.result);
+
+    await initializeAuth().completion;
+
+    expect(userProfileRecord.getState().availability).toBe(entry.availability);
+    expect(
+      getAuthDestination(
+        useAuth.getState(),
+        userProfileRecord.getState().availability,
+      ),
+    ).toBe(entry.destination);
+  });
+
+  test.each(["login", "registration"] as const)(
+    "%s resolves user and profile through initialization",
+    async (flow) => {
+      jest.mocked(registerApi).mockResolvedValueOnce(response(userA));
+      jest
+        .mocked(loginApi)
+        .mockResolvedValueOnce(
+          response({ access_token: "access-a", refresh_token: "refresh-a" }),
+        );
+      jest.mocked(loadMeApi).mockResolvedValueOnce(response(userA));
+
+      if (flow === "login") {
+        await useAuth.getState().doLogin("account-a", "password");
+      } else {
+        await useAuth
+          .getState()
+          .doRegister("a@example.com", "account-a", "password");
+      }
+
+      expect(selectAccountId(useAuth.getState())).toBe(userA.id);
+      expect(loadMeApi).toHaveBeenCalledTimes(1);
+      expect(loadMyProfile).toHaveBeenCalledTimes(1);
+      expect(
+        getAuthDestination(
+          useAuth.getState(),
+          userProfileRecord.getState().availability,
+        ),
+      ).toBe("onboarding");
+    },
+  );
 });

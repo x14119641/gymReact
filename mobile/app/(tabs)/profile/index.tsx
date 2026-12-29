@@ -7,15 +7,14 @@ import {
   Pressable,
 } from "react-native";
 import { SettingRow } from "@/src/components/SettingRow";
-import { mockProfile } from "@/src/mocks/profile.mock";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { SurfaceCard } from "@/src/components/SurfaceCard";
 import { useAuth } from "@/src/store/auth";
 
 export default function ProfileScreen() {
-  //   Mock data
   const t = useTheme();
+  const user = useAuth((s) => s.user);
 
   const logout = useAuth((s) => s.logout);
 
@@ -34,12 +33,12 @@ export default function ProfileScreen() {
           <SettingRow
             icon="mail-outline"
             label="Email"
-            value={mockProfile.user.email}
+            value={user?.email ?? ""}
           />
           <SettingRow
             icon="person-outline"
             label="Username"
-            value={mockProfile.user.username}
+            value={user?.username ?? ""}
           />
         </SurfaceCard>
 
@@ -64,10 +63,6 @@ export default function ProfileScreen() {
             }
           />
         </SurfaceCard>
-
-        <Text style={[s.hint, { color: t.colors.textMuted }]}>
-          Mock only. No backend calls.
-        </Text>
 
         <Pressable
           style={({ pressed }) => [

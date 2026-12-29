@@ -38,18 +38,25 @@ Development should be incremental, preserving existing functionality and avoidin
 - Serialized credential storage operations with stale operation protection.
 - Storage failure handling without blocking authentication or token refresh.
 - Automated regression tests for credential restoration and persistence.
+- Shared token refresh coordination between API requests and authentication initialization.
+- Centralized authentication initialization with cancellation, timeout and retry support.
+- Account identity validation and profile readiness handling.
+- Offline access and authentication recovery for eligible cached accounts.
+- Protected navigation based on authentication and profile readiness.
+- Offline toolbar with retry and sign-out actions.
+- User-facing credential storage failure notices.
+- Automated regression tests for authentication initialization and recovery.
   
 ### Current limitations
 
 - Workout sessions are still stored in memory and disappear when the application restarts.
 - Architectural improvements identified during the frontend review remain pending.
-- Authentication initialization and account lifecycle need further improvements.
+- Backend token security and final integrated authentication verification remain pending.
 - Workout duration and duration-based exercise logging are not fully implemented.
 - Workout Overview, exercise history and saved routines remain pending.
 - Workout data is not yet connected to the backend.
 - Some final Android verification cases remain pending.
-- Automatic startup recovery, offline navigation and authentication error states remain pending for Batch 5.
-- Credential storage failures are handled internally but are not yet exposed to the user.
+- Offline status is determined during authentication initialization and retry rather than continuous connectivity monitoring.
 - Durable credential removal cannot be guaranteed if all secure storage operations fail or remain pending.
 
 ---
@@ -225,7 +232,8 @@ Workout duration will be addressed once its behaviour has been defined.
 **Goal:** Review the existing frontend architecture and establish a reliable testing foundation before introducing local persistence.
 
 **Status:** In progress — core workout and date tests completed.
-Authentication reliability improvements underway.
+Authentication reliability Batches 1–5 completed and verified.
+Backend token security, integrated verification and targeted architectural improvements remain pending.
 
 ### Architecture review
 
@@ -263,9 +271,17 @@ Authentication reliability improvements underway.
 - [x] Add initial authentication and API regression tests.
 - [x] Add refresh and temporary failure recovery regression tests.
 - [x] Complete credential storage regression tests.
+- [x] Add authentication initialization and recovery regression tests.
+- [x] Add account identity and profile readiness regression tests.
+- [x] Verify compatibility with updated Expo SDK 58 dependencies.
 
-Current test suite: 415 passing tests across 12 test suites (2026-12-01).
+Latest verification — 2026-12-29:
 
+- Jest: 499 passing tests across 12 test suites.
+- TypeScript: no errors.
+- ESLint: no errors and two existing calendar warnings.
+- Expo Doctor: 20/20 checks passed.
+  
 ### Targeted improvements
 
 - [x] Review the findings from the architectural audit.
@@ -306,12 +322,37 @@ Current test suite: 415 passing tests across 12 test suites (2026-12-01).
   - [x] Add credential storage and concurrency regression tests.
   - [x] Manually verify session restoration, logout, account switching and backend unavailability.
   - [x] Complete full-suite and static verification.
-- [ ] Batch 5 — Bootstrap and authentication navigation.
+- [x] Batch 5 — Bootstrap and authentication navigation.
+  - [x] 5A — Shared token refresh coordination.
+  - [x] 5B — Centralized authentication initialization and recovery lifecycle.
+  - [x] 5C — Account identity validation and profile readiness.
+  - [x] 5D — Protected navigation and authentication recovery UI.
+  - [x] Protect initialization against stale operations and account changes.
+  - [x] Support initialization cancellation, timeout and retry.
+  - [x] Support offline access for eligible cached accounts.
+  - [x] Add an offline toolbar with retry and sign-out actions.
+  - [x] Display credential storage failure notices.
+  - [x] Resolve login and logout navigation issues.
+  - [x] Remove potentially sensitive authentication error logs.
+  - [x] Add authentication initialization and recovery regression tests.
+  - [x] Manually verify login, logout, offline access and reconnection.
+  - [x] Manually verify workout retention and account isolation.
+  - [x] Manually verify dark mode, calendar navigation and protected deep links.
+  - [x] Complete full-suite and static verification.
 - [ ] Batch 6 — Backend token security.
 - [ ] Batch 7 — Integrated authentication verification.
 
 Pending manual verification:
+
 - Verify that an expired refresh token ends the session when refresh is attempted.
+
+Deferred improvements:
+
+- Remove the circular dependency between the authentication store and initialization service when justified.
+- Consider preserving the original deep-link destination through authentication.
+- Consider continuous backend availability monitoring.
+- Review remaining npm dependency security warnings separately.
+- Resolve the two existing WeekDays warnings during M4.1.
   
 ### Development approach
 
@@ -558,15 +599,18 @@ A Routine is a reusable workout definition. A Workout Session is a record of an 
 **M3.1 — Frontend Review and Testing**
 
 The core workout functionality, automated tests and frontend CI are in place.
-Authentication Batches 1–4 are complete and verified.
+Authentication Batches 1–5 are complete and verified.
 
-The next priority is Batch 5 — Bootstrap and authentication navigation.
+The next priority is Batch 6 — Backend token security.
+
+Before introducing local persistence, complete the remaining essential authentication and architectural improvements without unnecessary refactoring.
 
 ### Development order
 
-1. Complete authentication reliability improvements (Batches 5–7).
-2. Complete targeted architectural improvements.
-3. Review persistence requirements and remaining verification checks.
-4. M4 — Local Persistence.
-5. M4.1 — Training Activity and Consistency.
-6. M5 — Workout Overview.
+1. Complete backend token security (Batch 6).
+2. Complete integrated authentication verification (Batch 7).
+3. Complete essential architectural improvements required for local persistence.
+4. Review persistence requirements and remaining verification checks.
+5. M4 — Local Persistence.
+6. M4.1 — Training Activity and Consistency.
+7. M5 — Workout Overview.

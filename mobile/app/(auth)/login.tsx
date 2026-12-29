@@ -1,12 +1,18 @@
 import { useState, useRef } from "react";
-import { View, TextInput, Button, Text, StyleSheet } from "react-native";
+import {
+  View,
+  TextInput,
+  Button,
+  Text,
+  StyleSheet,
+  Keyboard,
+} from "react-native";
 import { useRouter } from "expo-router";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { useAuth } from "@/src/store/auth";
 import { getAPIErrorMessage } from "@/src/services/errors";
 
 export default function Login() {
-  console.log("LOGIN RENDER");
   const t = useTheme();
   const router = useRouter();
   const doLogin = useAuth((s) => s.doLogin);
@@ -28,14 +34,13 @@ export default function Login() {
     }
 
     setLoading(true);
+    Keyboard.dismiss();
     const currentSubmission = ++submissionId.current;
 
     try {
       await doLogin(identifier, password);
-      // router.replace("/(tabs)");
     } catch (e: any) {
       if (currentSubmission !== submissionId.current) return;
-      console.log(e);
       setErr(getAPIErrorMessage(e));
     } finally {
       if (currentSubmission === submissionId.current) {
@@ -50,7 +55,6 @@ export default function Login() {
     try {
       router.replace("/(auth)/register");
     } catch (e: any) {
-      console.log(e);
       setErr(getAPIErrorMessage(e));
     } finally {
       setLoading(false);

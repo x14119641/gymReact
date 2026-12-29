@@ -26,7 +26,6 @@ export default function Register() {
       // router.replace("/(auth)/onboarding");
     } catch (e: any) {
       if (currentSubmission !== submissionId.current) return;
-      console.log(e);
       setErr(getAPIErrorMessage(e));
     } finally {
       if (currentSubmission === submissionId.current) {

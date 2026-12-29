@@ -1,5 +1,33 @@
 # Dev Log
 
+## 2026-12-03
+
+- Continued working on the authentication reliability improvements (Batch 5).
+- Introduced shared token refresh coordination for API requests and authentication initialization.
+- Improved session ownership protection across asynchronous authentication operations.
+- Implemented a centralized authentication initialization lifecycle with cancellation, timeout and retry support.
+- Integrated authentication initialization into the root layout.
+- Implemented account identity validation, profile readiness, offline access and protected navigation.
+- Added authentication and initialization regression tests.
+- Identified several test failures that required further investigation before completing Batch 5.
+
+### Update — 2026-12-29
+
+- Resumed and completed the remaining parts of Batch 5.
+- Corrected account identity validation, initialization cancellation and timeout handling.
+- Resolved the remaining authentication regression test failures.
+- Added an offline toolbar with retry and sign-out actions.
+- Added user-facing credential storage failure notices.
+- Simplified authentication navigation and resolved the logout navigation issue.
+- Improved the login transition and removed redundant navigation logic.
+- Removed potentially sensitive authentication error logs.
+- Updated Expo SDK 58 dependencies.
+- Manually verified login, logout, offline access, reconnection, workout retention, account switching, dark mode, calendar navigation and protected deep links.
+- All 499 tests passed across 12 test suites.
+- TypeScript and lint checks passed, with two existing calendar warnings.
+- Expo Doctor passed all 20 checks.
+- Next step: Batch 6 - Backend Token Security.
+
 ## 2026-12-01
 
 - Completed Batch 4 of the authentication reliability improvements.

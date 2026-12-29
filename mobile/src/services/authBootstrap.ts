@@ -7,6 +7,7 @@ import {
   type InitializationStage,
 } from "@/src/store/auth";
 import { userProfileRecord } from "@/src/store/profile";
+import { isTemporaryAuthFailure, selectAccountId } from "./authReadiness";
 
 const DEFAULT_BASE_URL =
   Platform.OS === "android" ? "http://10.0.2.2:8000" : "http://127.0.0.1:8000";
@@ -64,7 +65,10 @@ async function runBootstrap(
 
     if (!isCurrent()) return null;
 
-    if (!useAuth.getState().accessToken) {
+    if (
+      !useAuth.getState().accessToken ||
+      selectAccountId(useAuth.getState()) === null
+    ) {
       return {
         status: "recovery-required",
         reason: "user",
@@ -83,17 +87,22 @@ async function runBootstrap(
     }
 
     if (!isCurrent()) return null;
+    if (userProfileRecord.getState().availability === "unknown") {
+      return { status: "recovery-required", reason: "profile" };
+    }
 
     return { status: "ready" };
-  } catch {
+  } catch (error: unknown) {
     if (!isCurrent()) return null;
 
-    // Definitive refresh rejection already clears the session.
-    // Other failures preserve credentials and identify the failed stage.
-    return {
-      status: "recovery-required",
-      reason: stage,
-    };
+    if (
+      isTemporaryAuthFailure(error) &&
+      selectAccountId(useAuth.getState()) !== null
+    ) {
+      return { status: "offline" };
+    }
+
+    return { status: "recovery-required", reason: stage };
   }
 }
 
@@ -166,7 +175,11 @@ function startInitialization(retryCredentials = false): AuthInitializationRun {
   };
 
   const timeout = setTimeout(() => {
-    finish({ status: "recovery-required", reason: "timeout" });
+    finish(
+      selectAccountId(useAuth.getState()) !== null
+        ? { status: "offline" }
+        : { status: "recovery-required", reason: "timeout" },
+    );
     stopWaiting();
   }, AUTH_INITIALIZATION_TIMEOUT_MS);
 
@@ -225,7 +238,13 @@ export function retryAuthInitialization(): AuthInitializationRun | null {
   const { status } = useAuth.getState().initialization;
 
   if (status === "initializing") return initializeAuth();
-  if (status !== "recovery-required") return null;
+  if (
+    status !== "recovery-required" &&
+    status !== "offline" &&
+    status !== "ready"
+  ) {
+    return null;
+  }
 
   return startInitialization(true);
 }
