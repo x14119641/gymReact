@@ -49,12 +49,16 @@ Development should be incremental, preserving existing functionality and avoidin
 - Explicit access and refresh token purposes with centralized backend validation.
 - Account existence verification for protected endpoints and token refresh.
 - Backend authentication security regression tests and improved test database safeguards.
+- Integrated Android verification of authentication, token refresh, offline recovery and account isolation.
+- Authentication initialization and recovery screen with loading, retry and sign-out controls.
+- Verified protected navigation across authentication states.
   
 ### Current limitations
 
 - Workout sessions are still stored in memory and disappear when the application restarts.
-- Architectural improvements identified during the frontend review remain pending.
-- Final integrated authentication verification remains pending.
+- Workout data integrity and numeric validation require further improvements.
+- Targeted architectural improvements remain pending.
+- The weekly training goal can remain in a loading state during offline startup.
 - Workout duration and duration-based exercise logging are not fully implemented.
 - Workout Overview, exercise history and saved routines remain pending.
 - Workout data is not yet connected to the backend.
@@ -234,9 +238,19 @@ Workout duration will be addressed once its behaviour has been defined.
 
 **Goal:** Review the existing frontend architecture and establish a reliable testing foundation before introducing local persistence.
 
-**Status:** In progress — core workout and date tests completed.
-Authentication reliability Batches 1–6 completed and verified.
-Integrated authentication verification and essential architectural improvements remain pending.
+**Status:** In progress — Phase 1 completed.
+
+The core frontend testing foundation, CI and authentication reliability improvements are in place.
+
+The remaining work focuses on workout data integrity, targeted refactoring and preparation for local persistence.
+
+### Milestone phases
+
+- [x] Phase 1 — Authentication reliability (Batches 1–7).
+- [ ] Phase 2 — Workout integrity and validation.
+- [ ] Phase 3 — Targeted refactoring and architectural improvements.
+- [ ] Phase 4 — Persistence architecture preparation.
+- [ ] Phase 5 — Final milestone verification.
 
 ### Architecture review
 
@@ -247,7 +261,6 @@ Integrated authentication verification and essential architectural improvements 
 - [x] Review component responsibilities and duplicated logic.
 - [x] Review Zustand store organization and data integrity.
 - [x] Identify potential issues before introducing local persistence.
-- [ ] Define consistent architectural conventions for future development.
 
 ### Authentication review
 
@@ -287,25 +300,20 @@ Latest verification — 2026-12-29:
 - TypeScript: no errors.
 - ESLint: no errors and two existing calendar warnings.
 - Expo Doctor: 20/20 checks passed.
-  
-### Targeted improvements
 
-### Targeted improvements
+### Architectural assessment
 
 - [x] Review the findings from the architectural audit.
 - [x] Prioritize changes that improve maintainability or prevent functional issues.
-- [ ] Reorganize files and components where justified.
-- [ ] Improve inconsistent naming where necessary.
-- [ ] Complete integrated authentication verification before persistence.
-- [ ] Improve workout data integrity and numeric input validation.
-- [ ] Define exercise catalog compatibility with historical workouts.
-- [ ] Define account ownership and isolation requirements for persistence.
-- [ ] Define persistence boundaries and data validation requirements.
-- [ ] Run automated tests after structural changes.
-- [ ] Run TypeScript and ESLint checks.
-- [ ] Verify that existing functionality remains unchanged.
+- [x] Review the remaining refactoring requirements against the current implementation.
+- [x] Identify improvements that can be deferred.
+- [x] Organize the remaining M3.1 requirements into development phases.
 
-### Authentication reliability
+### Phase 1 — Authentication reliability
+
+**Status:** Completed — 2026-12-29.
+
+**Goal:** Establish reliable authentication, account isolation and recovery before introducing local persistence.
 
 - [x] Batch 1 — Centralized session cleanup and immediate logout.
 - [x] Batch 2 — Session ownership protection.
@@ -361,32 +369,244 @@ Latest verification — 2026-12-29:
   - [x] Improve test database safeguards and remove database connection logs.
   - [x] Add deterministic authentication security regression tests.
   - [x] Complete full backend verification.
-- [ ] Batch 7 — Integrated authentication verification.
+- [x] Batch 7 — Integrated authentication verification.
+  - [x] Verify login and session restoration.
+  - [x] Verify automatic token refresh and expired refresh token handling.
+  - [x] Verify offline access and authentication recovery.
+  - [x] Verify workout and recorded set preservation during recovery.
+  - [x] Verify workout cleanup following authentication rejection.
+  - [x] Verify online and offline logout.
+  - [x] Verify account switching and data isolation.
+  - [x] Verify registration, onboarding and protected navigation.
+  - [x] Verify recovery without a verified account identity.
+  - [x] Restore the original development token lifetimes.
+  - [x] Improve the authentication loading and recovery UI.
+  - [x] Complete frontend regression tests and static checks.
 
-Pending manual verification:
+**Verification limitations**
 
-- Verify that an expired refresh token ends the session when refresh is attempted.
+- Legacy JWT rejection is covered by automated backend tests, but the origin of the old emulator credentials could not be confirmed manually.
+- Workout notes preservation during recovery remains pending final verification.
 
-Deferred improvements:
+#### Deferred authentication improvements
 
 - Remove the circular dependency between the authentication store and initialization service when justified.
+- Review authentication bridge consolidation and compatibility bootstrap removal.
 - Consider preserving the original deep-link destination through authentication.
 - Consider continuous backend availability monitoring.
 - Review remaining npm dependency security warnings separately.
 - Resolve the two existing WeekDays warnings during M4.1.
 - Review SQLAlchemy logging and disable sensitive SQL parameter output.
 - Isolate backend test JWT signing credentials from development credentials.
+- Consider token rotation and revocation as future backend security improvements.
+- Review backend CI and testing infrastructure separately.
+
+### Phase 2 — Workout integrity and validation
+
+**Status:** Pending.
+
+**Goal:** Ensure workout data remains valid and consistent before introducing local persistence.
+
+#### Business rules and regression tests
+
+- [ ] Agree on numeric validation rules and practical set allocation limits.
+- [ ] Define valid partial input and nullable configuration behaviour.
+- [ ] Review and extend the existing workout regression tests.
+- [ ] Preserve the distinction between zero weight and empty input.
+- [ ] Preserve legitimate incomplete sets and exercise progress behaviour.
+
+#### Workout store
+
+- [ ] Introduce shared workout validation utilities.
+- [ ] Validate configuration updates after merging partial patches.
+- [ ] Validate set updates before modifying the store.
+- [ ] Review validation of repetitions, weight, duration, rest time and effort.
+- [ ] Prevent invalid, non-finite and excessive numeric values.
+- [ ] Protect initial set creation and automatic set allocation.
+- [ ] Review manual set addition against the agreed allocation limits.
+- [ ] Consolidate empty set creation.
+- [ ] Evaluate atomic configuration and set updates.
+- [ ] Preserve existing recorded sets when configurations change.
+- [ ] Ensure rejected updates leave existing workout data unchanged.
+
+#### Exercise configuration and input
+
+- [ ] Align UI numeric input handling with store validation.
+- [ ] Preserve decimal weight input and clearing of recorded values.
+- [ ] Support duration-based exercise configurations without requiring repetitions.
+- [ ] Keep full duration-based exercise logging deferred to M6.
+
+#### Session consistency
+
+- [ ] Preserve exclusive ownership between active and stored sessions.
+- [ ] Define and test workout, exercise instance and set identifier uniqueness.
+- [ ] Preserve independent occurrences of the same catalog exercise.
+- [ ] Consolidate shared workout collection logic.
+- [ ] Verify consistency between Home, statistics and calendar activity.
+- [ ] Preserve completion timestamps and effort during editing.
+- [ ] Run workout regression tests and static checks.
+
+**Completion criteria:** Workout mutations follow the agreed validation rules, excessive set allocation is prevented and existing workout data remains editable without losing recorded information.
+
+### Phase 3 — Targeted refactoring and architectural improvements
+
+**Status:** Pending.
+
+**Goal:** Improve maintainability, file organization and separation of responsibilities without introducing unnecessary restructuring.
+
+#### File organization and naming
+
+- [ ] Define consistent architectural conventions for future development.
+- [ ] Move the production exercise catalog out of the mocks directory.
+- [ ] Preserve existing exercise identifiers and catalog defaults.
+- [ ] Improve naming of catalog and workout exercise identifiers.
+- [ ] Correct inconsistent session parameter naming and typos.
+- [ ] Review profile store naming.
+- [ ] Review obsolete mocks, unused declarations and outdated comments.
+
+#### Component responsibilities and reusable logic
+
+- [ ] Extract the exercise set logging interface from the exercise route.
+- [ ] Preserve route validation, session ownership and catalog preview behaviour.
+- [ ] Review Freestyle configuration responsibilities.
+- [ ] Review configuration draft ownership.
+- [ ] Consolidate duplicated formatting utilities where justified.
+- [ ] Review duplicated route parameter handling.
+- [ ] Review duplicated exercise catalog filtering definitions.
+- [ ] Consolidate API base URL configuration.
+- [ ] Preserve existing reusable components and avoid unnecessary abstractions.
+
+#### TypeScript and API contracts
+
+- [ ] Correct registration payload types.
+- [ ] Align profile response types with the backend schema.
+- [ ] Correct inconsistent property names, array types and timestamp representations.
+- [ ] Update affected test fixtures.
+- [ ] Improve API response typing while preserving runtime validation.
+- [ ] Reduce unnecessary `any` usage and non-null assertions in affected code.
+
+#### Functional improvements
+
+- [ ] Correct the weekly goal loading state during offline startup.
+- [ ] Run regression tests after structural changes.
+- [ ] Run TypeScript and ESLint checks.
+- [ ] Verify affected Android screens and navigation.
+- [ ] Document intentionally deferred improvements.
+
+**Completion criteria:** Essential structural improvements are completed, shared logic has clear ownership and existing functionality remains intact.
+
+### Phase 4 — Persistence architecture preparation
+
+**Status:** Pending.
+
+**Goal:** Define the architecture and requirements for local persistence without implementing storage functionality yet.
+
+#### Account ownership and isolation
+
+- [ ] Define workout ownership using the stable backend user ID.
+- [ ] Define account-specific storage separation.
+- [ ] Prevent hydration before an eligible account identity is established.
+- [ ] Define offline restoration behaviour for eligible cached accounts.
+- [ ] Define protection against obsolete asynchronous reads and writes.
+- [ ] Distinguish unloading workout state from permanently deleting saved data.
+- [ ] Define logout, account switching and workout restoration behaviour.
+- [ ] Prevent account cleanup from overwriting saved workouts.
+
+#### Historical exercise compatibility
+
+- [ ] Define stable exercise identifier requirements.
+- [ ] Define behaviour when catalog exercises are renamed.
+- [ ] Define handling of removed or unavailable exercises.
+- [ ] Preserve historical configurations when catalog defaults change.
+- [ ] Define behaviour when exercise tracking types change.
+- [ ] Define minimal historical exercise snapshot requirements.
+- [ ] Preserve historical exercise interpretation and statistics.
+
+#### Persistence boundaries
+
+- [ ] Define Zustand and permanent storage responsibilities.
+- [ ] Define serialization and restoration requirements.
+- [ ] Define runtime validation for restored workout data.
+- [ ] Preserve session identity and active versus stored session exclusivity.
+- [ ] Preserve dates, timestamps, notes, effort and completion metadata.
+- [ ] Define storage initialization and hydration behaviour.
+- [ ] Define storage versioning and migration requirements.
+- [ ] Define corruption, unsupported version and storage failure handling.
+- [ ] Prevent failed or incomplete hydration from overwriting saved data.
+- [ ] Keep workout statistics and exercise progress derived from workout records.
+- [ ] Document the agreed architectural decisions.
+
+Storage technology selection, historical snapshot implementation, storage migrations and local persistence remain part of M4.
+
+**Completion criteria:** Account ownership, historical compatibility, restoration behaviour and storage requirements are sufficiently defined to begin M4.
+
+### Phase 5 — Final milestone verification
+
+**Status:** Pending.
+
+**Goal:** Verify the combined changes and confirm readiness for local persistence.
+
+#### Automated verification
+
+- [ ] Run the complete frontend Jest suite.
+- [ ] Confirm that the backend test database is disposable and isolated from development data.
+- [ ] Run the complete backend Pytest suite.
+- [ ] Run TypeScript checks.
+- [ ] Run ESLint and confirm no new warnings.
+- [ ] Run Expo Doctor.
+- [ ] Confirm successful frontend CI.
+
+#### Android regression verification
+
+- [ ] Verify workout creation, switching, editing, completion and deletion.
+- [ ] Verify multiple workouts on the same and different dates.
+- [ ] Verify repeated exercise instances and configuration changes.
+- [ ] Verify numeric validation, partial input and zero-weight recording.
+- [ ] Verify workout notes preservation during authentication recovery.
+- [ ] Verify completion metadata preservation.
+- [ ] Verify Home statistics and weekly and monthly calendar activity.
+- [ ] Complete remaining Android verification cases from M3.
+- [ ] Verify date refresh on application resume and actual midnight rollover.
+- [ ] Verify authentication, account isolation and protected navigation.
+- [ ] Verify the offline weekly goal correction.
+- [ ] Verify affected screens in light and dark themes.
+
+#### Milestone closure
+
+- [ ] Review remaining issues and deferred improvements.
+- [ ] Confirm that existing functionality remains unchanged.
+- [ ] Review the final Git changes.
+- [ ] Update DEVLOG.md and ROADMAP.md.
+- [ ] Confirm M3.1 completion before starting M4.
+
+**Completion criteria:** Automated checks and Android regression testing are complete, essential architectural requirements are documented and no known blocking issues remain for local persistence.
+
+### Deferred architectural improvements
+
+- M4 — Local storage implementation, historical exercise snapshots and migrations.
+- M4.1 — Unified calendar architecture, calendar refactoring and existing WeekDays warnings.
+- M5 — Workout Overview and session information editing.
+- M6 — Full duration logging, exercise details and history.
+- M7 — Saved routines and workout templates.
+- M8 — Broader component restructuring, theme consolidation and frontend polish.
+- M8 — Remaining onboarding typing, filter modal and keyboard interaction improvements.
+- M9 — Backend workout persistence and synchronization.
   
 ### Development approach
 
 - Review the existing architecture before making structural changes.
-- Introduce automated tests before substantial refactoring.
+- Agree on workout business rules and numeric limits before implementation.
+- Introduce automated regression tests before substantial changes.
+- Commit regression tests alongside their corresponding fixes.
 - Avoid reorganizing files purely for stylistic reasons.
+- Preserve the existing workout store architecture and session ownership rules.
 - Keep the current UI and working functionality.
+- Apply focused changes and verify each step incrementally.
 - Prioritize improvements that will benefit upcoming milestones.
+- Avoid implementing persistence functionality before M4.
 - Leave advanced component and end-to-end testing for later.
 
-**Completion criteria:** The frontend has a consistent architecture, a working automated test suite for its core business logic and a reliable foundation for local persistence.
+**Completion criteria:** All five M3.1 phases are complete, authentication and workout behaviour have been verified, essential data integrity safeguards are implemented, architectural decisions are documented and the application is ready for local persistence.
 
 ---
 
@@ -621,20 +841,24 @@ A Routine is a reusable workout definition. A Workout Session is a record of an 
 
 **M3.1 — Frontend Review and Testing**
 
-The core workout functionality, automated tests and frontend CI are in place.
-Authentication Batches 1–6 are complete and verified.
+The core workout functionality, automated tests, frontend CI and authentication reliability improvements are in place.
 
-The next priority is Batch 7 — Integrated authentication verification.
+Phase 1 — Authentication reliability is complete.
 
-Before introducing local persistence, complete the remaining essential
-architectural and workout data integrity improvements without unnecessary refactoring.
+The next priority is Phase 2 — Workout integrity and validation.
+
+Before implementing changes, agree on workout business rules, numeric validation and practical allocation limits.
 
 ### Development order
 
-1. Complete integrated authentication verification (Batch 7).
-2. Address essential workout data integrity and validation improvements.
-3. Define account ownership and historical exercise catalog compatibility.
-4. Review persistence requirements and complete final M3.1 verification.
+1. M3.1 Phase 2 — Workout integrity and validation.
+2. M3.1 Phase 3 — Targeted refactoring and architectural improvements.
+3. M3.1 Phase 4 — Persistence architecture preparation.
+4. M3.1 Phase 5 — Final milestone verification.
 5. M4 — Local Persistence.
 6. M4.1 — Training Activity and Consistency.
 7. M5 — Workout Overview.
+8. M6 — Exercise Details and History.
+9. M7 — Saved Routines.
+10. M8 — Frontend Review and Polish.
+11. M9 — FastAPI and PostgreSQL Integration.

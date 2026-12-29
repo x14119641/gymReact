@@ -2,11 +2,50 @@
 
 ## 2026-12-29
 
-### Batch 5 — Authentication initialization and recovery
+### Batch 7 — Integrated authentication verification
 
-- Resumed the work started on December 3, fixed the remaining issues and completed Batch 5.
-- Completed the final verification and committed the authentication changes and Expo dependency updates separately.
-- See [Update — 2026-12-29](#update--2026-12-29) for implementation details and verification results.
+- Completed integrated authentication testing on the Android emulator.
+- Verified login, session restoration and automatic token refresh.
+- Temporarily reduced token lifetimes to test expired access and refresh tokens without modifying `.env`.
+- Verified session cleanup when an expired refresh token is rejected.
+- Tested offline access, retry behaviour and recovery after restoring backend connectivity.
+- Verified that existing workouts and recorded sets are preserved during successful authentication recovery.
+- Tested online and offline logout, account switching and account isolation.
+- Verified registration, onboarding and protected navigation.
+- Used React Native DevTools to reproduce an interrupted authentication initialization and verify session recovery.
+- Restored the original backend token lifetimes.
+- Improved the authentication loading and recovery screen.
+- Created a reusable `AuthInitializationScreen` component with theme support, a loading indicator and custom retry and sign-out buttons.
+- Simplified the root index route by separating presentation from authentication logic.
+
+#### Verification
+
+- Jest: 499 passing tests across 12 test suites.
+- TypeScript: no errors.
+- ESLint: no errors and two existing calendar warnings.
+- Previous backend verification: 47 passing tests, including 22 authentication tests.
+
+#### Remaining findings
+
+- The weekly training goal can remain in a loading state during offline startup.
+- Workout notes preservation during authentication recovery still requires explicit verification.
+- Legacy JWT rejection is covered by automated tests, although the origin of the old emulator credentials could not be confirmed manually.
+
+### M3.1 — Phase 1 completed
+
+Completed the seven authentication reliability batches.
+
+Reviewed the remaining architectural improvements and workout data integrity requirements before introducing local persistence.
+
+Reorganized the remaining M3.1 work into four phases:
+
+- Workout integrity and validation.
+- Targeted refactoring and architectural improvements.
+- Persistence architecture preparation.
+- Final milestone verification.
+
+**Next step:** Phase 2 — Workout integrity and validation.
+
 
 ### Batch 6 — Backend token security
 
@@ -27,11 +66,12 @@
 - Completed the final code review with no blockers identified.
 - Identified future improvements related to SQLAlchemy logging and test JWT secret isolation.
 
-No database migrations, new dependencies or frontend changes were required for Batch 6.
+### Batch 5 — Authentication initialization and recovery
 
-Existing sessions using legacy tokens may require signing in again.
+- Resumed the work started on December 3, fixed the remaining issues and completed Batch 5.
+- Completed the final verification and committed the authentication changes and Expo dependency updates separately.
+- See [Update — 2026-12-29](#update--2026-12-29) for implementation details and verification results.
 
-**Next step:** Batch 7 — Integrated authentication verification.
 
 ## 2026-12-03
 
