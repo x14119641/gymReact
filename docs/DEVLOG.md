@@ -1,5 +1,38 @@
 # Dev Log
 
+## 2026-12-29
+
+### Batch 5 — Authentication initialization and recovery
+
+- Resumed the work started on December 3, fixed the remaining issues and completed Batch 5.
+- Completed the final verification and committed the authentication changes and Expo dependency updates separately.
+- See [Update — 2026-12-29](#update--2026-12-29) for implementation details and verification results.
+
+### Batch 6 — Backend token security
+
+- Reviewed the existing backend authentication implementation.
+- Improved test database safeguards and removed database connection logs from the test configuration.
+- Added authentication security regression tests before updating the production code.
+- Replaced timing-dependent tests with deterministic token expiration tests.
+- Centralized JWT generation and validation.
+- Introduced explicit access and refresh token purposes to prevent interchangeable usage.
+- Improved token expiration, subject and account identifier validation.
+- Added account existence verification during authentication and token refresh.
+- Updated the authentication dependency to return the validated User instance.
+- Updated the protected user and profile endpoints accordingly.
+- Improved refresh request validation and authentication error handling.
+- Preserved existing frontend API contracts and temporary backend failure recovery behaviour.
+- Fixed implementation errors identified during regression testing.
+- All 47 backend tests passed, including 22 authentication tests.
+- Completed the final code review with no blockers identified.
+- Identified future improvements related to SQLAlchemy logging and test JWT secret isolation.
+
+No database migrations, new dependencies or frontend changes were required for Batch 6.
+
+Existing sessions using legacy tokens may require signing in again.
+
+**Next step:** Batch 7 — Integrated authentication verification.
+
 ## 2026-12-03
 
 - Continued working on the authentication reliability improvements (Batch 5).

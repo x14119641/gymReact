@@ -46,12 +46,15 @@ Development should be incremental, preserving existing functionality and avoidin
 - Offline toolbar with retry and sign-out actions.
 - User-facing credential storage failure notices.
 - Automated regression tests for authentication initialization and recovery.
+- Explicit access and refresh token purposes with centralized backend validation.
+- Account existence verification for protected endpoints and token refresh.
+- Backend authentication security regression tests and improved test database safeguards.
   
 ### Current limitations
 
 - Workout sessions are still stored in memory and disappear when the application restarts.
 - Architectural improvements identified during the frontend review remain pending.
-- Backend token security and final integrated authentication verification remain pending.
+- Final integrated authentication verification remains pending.
 - Workout duration and duration-based exercise logging are not fully implemented.
 - Workout Overview, exercise history and saved routines remain pending.
 - Workout data is not yet connected to the backend.
@@ -232,8 +235,8 @@ Workout duration will be addressed once its behaviour has been defined.
 **Goal:** Review the existing frontend architecture and establish a reliable testing foundation before introducing local persistence.
 
 **Status:** In progress — core workout and date tests completed.
-Authentication reliability Batches 1–5 completed and verified.
-Backend token security, integrated verification and targeted architectural improvements remain pending.
+Authentication reliability Batches 1–6 completed and verified.
+Integrated authentication verification and essential architectural improvements remain pending.
 
 ### Architecture review
 
@@ -274,23 +277,30 @@ Backend token security, integrated verification and targeted architectural impro
 - [x] Add authentication initialization and recovery regression tests.
 - [x] Add account identity and profile readiness regression tests.
 - [x] Verify compatibility with updated Expo SDK 58 dependencies.
-
+- [x] Add backend token security and account verification regression tests.
+- [x] Verify backend authentication, user and profile functionality.
+  
 Latest verification — 2026-12-29:
 
 - Jest: 499 passing tests across 12 test suites.
+- Pytest: 47 passing backend tests, including 22 authentication tests.
 - TypeScript: no errors.
 - ESLint: no errors and two existing calendar warnings.
 - Expo Doctor: 20/20 checks passed.
   
 ### Targeted improvements
 
+### Targeted improvements
+
 - [x] Review the findings from the architectural audit.
 - [x] Prioritize changes that improve maintainability or prevent functional issues.
 - [ ] Reorganize files and components where justified.
 - [ ] Improve inconsistent naming where necessary.
-- [ ] Resolve authentication issues required before persistence.
+- [ ] Complete integrated authentication verification before persistence.
+- [ ] Improve workout data integrity and numeric input validation.
 - [ ] Define exercise catalog compatibility with historical workouts.
-- [ ] Define data validation and account isolation requirements for persistence.
+- [ ] Define account ownership and isolation requirements for persistence.
+- [ ] Define persistence boundaries and data validation requirements.
 - [ ] Run automated tests after structural changes.
 - [ ] Run TypeScript and ESLint checks.
 - [ ] Verify that existing functionality remains unchanged.
@@ -339,7 +349,18 @@ Latest verification — 2026-12-29:
   - [x] Manually verify workout retention and account isolation.
   - [x] Manually verify dark mode, calendar navigation and protected deep links.
   - [x] Complete full-suite and static verification.
-- [ ] Batch 6 — Backend token security.
+- [x] Batch 6 — Backend token security.
+  - [x] Distinguish access and refresh tokens using explicit purpose claims.
+  - [x] Prevent interchangeable token usage.
+  - [x] Centralize JWT generation and validation.
+  - [x] Reject invalid, expired, malformed and legacy tokens.
+  - [x] Verify account existence during authentication and token refresh.
+  - [x] Return validated User instances from the authentication dependency.
+  - [x] Preserve frontend authentication contracts.
+  - [x] Preserve temporary backend failure handling.
+  - [x] Improve test database safeguards and remove database connection logs.
+  - [x] Add deterministic authentication security regression tests.
+  - [x] Complete full backend verification.
 - [ ] Batch 7 — Integrated authentication verification.
 
 Pending manual verification:
@@ -353,6 +374,8 @@ Deferred improvements:
 - Consider continuous backend availability monitoring.
 - Review remaining npm dependency security warnings separately.
 - Resolve the two existing WeekDays warnings during M4.1.
+- Review SQLAlchemy logging and disable sensitive SQL parameter output.
+- Isolate backend test JWT signing credentials from development credentials.
   
 ### Development approach
 
@@ -599,18 +622,19 @@ A Routine is a reusable workout definition. A Workout Session is a record of an 
 **M3.1 — Frontend Review and Testing**
 
 The core workout functionality, automated tests and frontend CI are in place.
-Authentication Batches 1–5 are complete and verified.
+Authentication Batches 1–6 are complete and verified.
 
-The next priority is Batch 6 — Backend token security.
+The next priority is Batch 7 — Integrated authentication verification.
 
-Before introducing local persistence, complete the remaining essential authentication and architectural improvements without unnecessary refactoring.
+Before introducing local persistence, complete the remaining essential
+architectural and workout data integrity improvements without unnecessary refactoring.
 
 ### Development order
 
-1. Complete backend token security (Batch 6).
-2. Complete integrated authentication verification (Batch 7).
-3. Complete essential architectural improvements required for local persistence.
-4. Review persistence requirements and remaining verification checks.
+1. Complete integrated authentication verification (Batch 7).
+2. Address essential workout data integrity and validation improvements.
+3. Define account ownership and historical exercise catalog compatibility.
+4. Review persistence requirements and complete final M3.1 verification.
 5. M4 — Local Persistence.
 6. M4.1 — Training Activity and Consistency.
 7. M5 — Workout Overview.
