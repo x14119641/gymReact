@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, useRef, useCallback } from "react";
+import { useState, useMemo, useRef, useCallback } from "react";
 import { format } from "date-fns";
 import { useRouter, useFocusEffect } from "expo-router";
 import { useDateStore } from "@/src/store/dateStore";
@@ -31,7 +31,6 @@ import { exercises } from "@/src/mocks/exercises.mock";
 export default function HomeScreen() {
   const t = useTheme();
   const router = useRouter();
-  const accessToken = useAuth((s) => s.accessToken);
   const user = useAuth((s) => s.user);
   const status = userProfileRecord((s) => s.status);
   const profile = userProfileRecord((s) => s.profile);
@@ -177,30 +176,6 @@ export default function HomeScreen() {
       ],
     );
   };
-
-  // load profile once when logged in
-  useEffect(() => {
-    if (!accessToken || !user) return;
-    if (status !== "idle") return;
-
-    userProfileRecord
-      .getState()
-      .loadProfileMe()
-      .catch(() => {
-        // ignore, status becomes "error"
-      });
-  }, [accessToken, user, status]);
-
-  // redirect to onboarding if missing
-  useEffect(() => {
-    if (!accessToken || !user) return;
-    if (status !== "missing") return;
-
-    const id = requestAnimationFrame(() => {
-      // router.replace("/(onboarding)");
-    });
-    return () => cancelAnimationFrame(id);
-  }, [accessToken, user, status]);
 
   return (
     <BaseLayout>

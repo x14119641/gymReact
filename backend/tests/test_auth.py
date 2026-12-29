@@ -1,5 +1,36 @@
+from time import time
+from unittest.mock import AsyncMock
+
 import pytest
-import asyncio
+from httpx import ASGITransport, AsyncClient
+from jose import jwt
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.app.core.config import settings
+
+
+def token_claims(user_id: int, token_type: str) -> dict:
+    now = int(time())
+
+    return {
+        "sub": str(user_id),
+        "token_type": token_type,
+        "iat": now,
+        "exp": now + 900,
+    }
+
+
+def sign_token(claims: dict) -> str:
+    return jwt.encode(
+        claims,
+        settings.JWT_SECRET,
+        algorithm=settings.JWT_ALG,
+    )
+
+
+def bearer(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
 
 
 @pytest.mark.asyncio
@@ -77,41 +108,272 @@ async def test_login_ok_and_not_ok(client, user_payload, register_user):
 
 
 @pytest.mark.asyncio
-async def test_refresh_token_happy_path_and_errors(client, auth_tokens):
-    access_token_old = auth_tokens["access_token"]
-    refresh_token = auth_tokens["refresh_token"]
-    
+async def test_login_issues_correct_tokens(auth_tokens, register_user):
+    expected_lifetimes = {
+        "access": settings.ACCESS_TOKEN_EXPIRE_SECONDS,
+        "refresh": settings.REFRESH_TOKEN_EXPIRE_SECONDS,
+    }
 
-    # 1) Happy path refresh
-    await asyncio.sleep(1.8)
-    rr = await client.post("/auth/refresh", json={"refresh_token": refresh_token})
-    assert rr.status_code == 200, rr.text
-    new_access = rr.json()["access_token"]
-    assert isinstance(new_access, str) and len(new_access) > 20
-    assert new_access != access_token_old
-    
-    # Validate refreshed access token actually works on a protected endpoint
+    for purpose, lifetime in expected_lifetimes.items():
+        payload = jwt.decode(
+            auth_tokens[f"{purpose}_token"],
+            settings.JWT_SECRET,
+            algorithms=[settings.JWT_ALG],
+        )
+
+        assert payload["sub"] == str(register_user["id"])
+        assert payload["token_type"] == purpose
+        assert type(payload["iat"]) is int
+        assert type(payload["exp"]) is int
+        assert payload["exp"] - payload["iat"] == lifetime
+
+
+@pytest.mark.asyncio
+async def test_refresh_returns_usable_access_token(client, auth_tokens, register_user):
+    response = await client.post(
+        "/auth/refresh",
+        json={"refresh_token": auth_tokens["refresh_token"]},
+    )
+
+    assert response.status_code == 200
+    assert set(response.json()) == {"access_token"}
+
+    access = response.json()["access_token"]
+
+    payload = jwt.decode(
+        access,
+        settings.JWT_SECRET,
+        algorithms=[settings.JWT_ALG],
+    )
+
+    assert payload["token_type"] == "access"
+    assert payload["sub"] == str(register_user["id"])
+
+    assert payload["exp"] - payload["iat"] == settings.ACCESS_TOKEN_EXPIRE_SECONDS
+
+    me = await client.get("/users/me", headers=bearer(access))
+
+    assert me.status_code == 200
+    assert me.json()["id"] == register_user["id"]
+
+
+@pytest.mark.asyncio
+async def test_tokens_cannot_be_used_interchangeably(client, auth_tokens):
+    protected = await client.get(
+        "/users/me",
+        headers=bearer(auth_tokens["refresh_token"]),
+    )
+
+    assert protected.status_code == 401
+
+    refresh = await client.post(
+        "/auth/refresh",
+        json={"refresh_token": auth_tokens["access_token"]},
+    )
+
+    assert refresh.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_expired_tokens_are_rejected(client, register_user):
+    user_id = register_user["id"]
+    now = int(time())
+
+    access_claims = token_claims(user_id, "access")
+    refresh_claims = token_claims(user_id, "refresh")
+
+    for claims in (access_claims, refresh_claims):
+        claims["iat"] = now - 120
+        claims["exp"] = now - 60
+
     me = await client.get(
-        "/users/me", headers={"Authorization": f"Bearer {new_access}"}
+        "/users/me",
+        headers=bearer(sign_token(access_claims)),
     )
-    assert me.status_code == 200, me.text
 
-    await asyncio.sleep(0.6)
-    me2 = await client.get(
-        "/users/me", headers={"Authorization": f"Bearer {access_token_old}"}
+    assert me.status_code == 401
+
+    refresh = await client.post(
+        "/auth/refresh",
+        json={"refresh_token": sign_token(refresh_claims)},
     )
-    assert me2.status_code == 401
 
-    # 2) After refresh token expiry, refresh should fail
-    await asyncio.sleep(2.2)
-    rr2 = await client.post("/auth/refresh", json={"refresh_token": refresh_token})
-    assert rr2.status_code == 401, rr2.text
-    assert "expired" in rr2.json()["detail"].lower()
-    
+    assert refresh.status_code == 401
 
-    # 3) Missing refresh token
-    rr3 = await client.post("/auth/refresh", json={})
-    assert rr3.status_code == 400, rr3.text
-    # 4) Wrong refresh token
-    rr4 = await client.post("/auth/refresh", json={"refresh_token": "not-a-jwt"})
-    assert rr4.status_code == 401, rr4.text
+
+@pytest.mark.asyncio
+async def test_legacy_token_is_rejected(client, register_user):
+    claims = token_claims(register_user["id"], "access")
+    del claims["token_type"]
+
+    token = sign_token(claims)
+
+    me = await client.get(
+        "/users/me",
+        headers=bearer(token),
+    )
+
+    assert me.status_code == 401
+
+    refresh = await client.post(
+        "/auth/refresh",
+        json={"refresh_token": token},
+    )
+
+    assert refresh.status_code == 401
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("sub", None),
+        ("sub", "invalid"),
+        ("sub", "2147483648"),
+        ("exp", None),
+        ("exp", []),
+        ("token_type", "unknown"),
+    ],
+    ids=[
+        "missing-subject",
+        "invalid-subject",
+        "oversized-subject",
+        "missing-expiration",
+        "invalid-expiration",
+        "unknown-purpose",
+    ],
+)
+async def test_invalid_claims_are_rejected(client, register_user, field, value):
+    claims = token_claims(register_user["id"], "access")
+
+    if value is None:
+        del claims[field]
+    else:
+        claims[field] = value
+
+    response = await client.get(
+        "/users/me",
+        headers=bearer(sign_token(claims)),
+    )
+
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_invalid_tokens_are_rejected(client, auth_tokens):
+    access = auth_tokens["access_token"]
+    header, payload, signature = access.split(".")
+
+    replacement = "A" if signature[0] != "A" else "B"
+    invalid_signature = replacement + signature[1:]
+
+    invalid_token = f"{header}.{payload}.{invalid_signature}"
+
+    for token in ("not-a-jwt", invalid_token):
+        response = await client.get(
+            "/users/me",
+            headers=bearer(token),
+        )
+
+        assert response.status_code == 401
+
+    refresh = await client.post(
+        "/auth/refresh",
+        json={"refresh_token": "not-a-jwt"},
+    )
+
+    assert refresh.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_nonexistent_user_is_rejected(client):
+    missing_user_id = 2_147_483_647
+
+    access = sign_token(token_claims(missing_user_id, "access"))
+    refresh = sign_token(token_claims(missing_user_id, "refresh"))
+
+    for path in ("/users/me", "/users/protected", "/profile/me"):
+        response = await client.get(
+            path,
+            headers=bearer(access),
+        )
+
+        assert response.status_code == 401
+
+    response = await client.post(
+        "/auth/refresh",
+        json={"refresh_token": refresh},
+    )
+
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"refresh_token": ""},
+        {"refresh_token": 123},
+        [],
+    ],
+    ids=[
+        "missing-token",
+        "empty-token",
+        "non-string-token",
+        "invalid-body",
+    ],
+)
+async def test_invalid_refresh_request(client, body):
+    response = await client.post(
+        "/auth/refresh",
+        json=body,
+    )
+
+    assert response.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_missing_bearer_credentials_return_401(client):
+    response = await client.get("/users/me")
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation",
+    ["access", "refresh"],
+)
+async def test_database_failure_remains_backend_failure(
+    app, auth_tokens, monkeypatch, operation
+):
+    failing_lookup = AsyncMock(side_effect=SQLAlchemyError("Database unavailable"))
+
+    monkeypatch.setattr(AsyncSession, "get", failing_lookup)
+
+    transport = ASGITransport(
+        app=app,
+        raise_app_exceptions=False,
+    )
+
+    async with AsyncClient(
+        transport=transport,
+        base_url="http://test",
+    ) as failure_client:
+        if operation == "access":
+            response = await failure_client.get(
+                "/users/me",
+                headers=bearer(auth_tokens["access_token"]),
+            )
+        else:
+            response = await failure_client.post(
+                "/auth/refresh",
+                json={
+                    "refresh_token": auth_tokens["refresh_token"],
+                },
+            )
+
+    failing_lookup.assert_awaited_once()
+    assert 500 <= response.status_code < 600

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useRef } from "react";
 import { View, Alert } from "react-native";
 import OnboardingStepLayout from "../components/OnboardingStepLayout";
 import {
@@ -8,7 +8,7 @@ import {
 import { ONBOARDING_STEPS } from "../model/onboardingSteps";
 import OnboardingReview from "../components/OnboardingReview";
 import type { ComponentType } from "react";
-import { submitOnboarding } from "@/src/services/profile";
+import { useAuth } from "@/src/store/auth";
 import { userProfileRecord } from "@/src/store/profile";
 
 export default function OnboardingFlowScreen() {
@@ -16,6 +16,9 @@ export default function OnboardingFlowScreen() {
   const [answers, setAnswers] = useState<OnboardingAnswers>(
     DEFAULT_ONBOARDING_ANSWERS,
   );
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submissionPending = useRef(false);
 
   const dataStepsCount = ONBOARDING_STEPS.length;
   const isReviewStep = stepIndex === dataStepsCount;
@@ -53,19 +56,28 @@ export default function OnboardingFlowScreen() {
   }
 
   async function goNext() {
+    if (submissionPending.current) return;
+
     if (isReviewStep) {
+      const generation = useAuth.getState().sessionGeneration;
+
+      submissionPending.current = true;
+      setIsSubmitting(true);
+
       try {
-        await submitOnboarding(answers);
-        await userProfileRecord.getState().loadProfileMe();
-        // router.replace("/(tabs)");
-        console.log("[onboarding] submit success -> reloading profile");
-        return;
-      } catch (error) {
-        Alert.alert(`Onboarding failed with error:  ${error}`);
-        return; // stay on the review page page
+        await userProfileRecord.getState().completeOnboarding(answers);
+      } catch (error: unknown) {
+        if (useAuth.getState().sessionGeneration !== generation) return;
+
+        Alert.alert(`Onboarding failed with error: ${error}`);
+      } finally {
+        submissionPending.current = false;
+        setIsSubmitting(false);
       }
+
+      return;
     }
-    // If we're on the last data step, next goes to Review
+
     setStepIndex((i) => Math.min(i + 1, dataStepsCount));
   }
 
@@ -80,7 +92,11 @@ export default function OnboardingFlowScreen() {
     setStepIndex((i) => Math.min(i + 1, dataStepsCount));
   }
 
-  const primaryLabel = isReviewStep ? "Finish" : "Next";
+  const primaryLabel = isSubmitting
+    ? "Saving..."
+    : isReviewStep
+      ? "Finish"
+      : "Next";
 
   return (
     <View style={{ flex: 1 }}>
@@ -94,7 +110,7 @@ export default function OnboardingFlowScreen() {
             : step!.subtitle
         }
         primaryLabel={primaryLabel}
-        canGoNext={canGoNext}
+        canGoNext={canGoNext && !isSubmitting}
         onBack={goBack}
         onNext={goNext}
         onSkip={!isReviewStep && step!.optional ? skip : undefined}

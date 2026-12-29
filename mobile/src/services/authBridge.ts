@@ -1,23 +1,36 @@
-let accessToken:string | null = null;
-let refreshToken:string|null=null;
-let onLogout:(() => Promise<void>|void) |null = null;
-let onAccessToken: ((t: string|null) => Promise<void> | void) | null=null;
+import type { AuthMutationReturn } from "./authRuntime";
 
+let accessToken: string | null = null;
+let refreshToken: string | null = null;
+
+let onLogout: (() => AuthMutationReturn) | null = null;
+let onAccessToken: ((token: string | null) => AuthMutationReturn) | null = null;
 
 export const authBridge = {
-    // getters
-    getAccessToken: () =>accessToken,
-    getRefreshToken: () => refreshToken,
+  getAccessToken: () => accessToken,
+  getRefreshToken: () => refreshToken,
 
-    // setters (called by the store)
-    setAccessToken: (t:string|null) => {accessToken = t;},
-    setRefreshToken: (t:string|null) => {refreshToken =t;},
+  setAccessToken: (token: string | null) => {
+    accessToken = token;
+  },
 
-    // callbacks so api.ts can update store without importing it. (Fixing refresh token still keeping user loged in agter token expired)
-    setOnAccessToken: (fn: typeof onAccessToken) => {onAccessToken = fn;},
-    callSetAccessToken: async (t:string|null) => {if (onAccessToken) await onAccessToken(t);},
+  setRefreshToken: (token: string | null) => {
+    refreshToken = token;
+  },
 
-    // logout callback registration (store provides the fn)
-    setOnLogout: (fn: typeof onLogout) => { onLogout = fn;},
-    callLogout: async () => {if (onLogout) await onLogout();}
-}
+  setOnAccessToken: (fn: typeof onAccessToken) => {
+    onAccessToken = fn;
+  },
+
+  callSetAccessToken: async (token: string | null) => {
+    if (onAccessToken) return onAccessToken(token);
+  },
+
+  setOnLogout: (fn: typeof onLogout) => {
+    onLogout = fn;
+  },
+
+  callLogout: async () => {
+    if (onLogout) return onLogout();
+  },
+};

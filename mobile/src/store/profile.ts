@@ -1,6 +1,9 @@
 import { create } from "zustand";
 import type { ProfileUserRecord } from "@/src/types/user";
-import { loadMyProfile } from "../services/profile";
+import { loadMyProfile, submitOnboarding } from "../services/profile";
+import { getTokens } from "../services/authRuntime";
+import type { OnboardingAnswers } from "../features/onboarding/model/types";
+import type { ProfileAvailability } from "../services/authReadiness";
 
 type ProfileStatus = "idle" | "loading" | "ready" | "missing" | "error";
 
@@ -8,21 +11,72 @@ type ProfileRecordState = {
   status: ProfileStatus;
   profile: ProfileUserRecord | null;
   error: string | null;
+  availability: ProfileAvailability;
 
-  loadProfileMe: () => Promise<void>;
+  loadProfileMe: (isEligible?: () => boolean) => Promise<void>;
   clearProfile: () => void;
+  completeOnboarding: (answers: OnboardingAnswers) => Promise<void>;
 };
 
-export const userProfileRecord = create<ProfileRecordState>()((set) => ({
+export const userProfileRecord = create<ProfileRecordState>()((set, get) => ({
   status: "idle",
   profile: null,
   error: null,
+  availability: "unknown",
 
-  clearProfile: () => set({ status: "idle", profile: null, error: null }),
+  clearProfile: () =>
+    set({
+      status: "idle",
+      availability: "unknown",
+      profile: null,
+      error: null,
+    }),
+  loadProfileMe: async (isEligible = () => true) => {
+    const { access, hydrated, sessionGeneration: generation } = getTokens();
 
-  loadProfileMe: async () => {
+    const canCommit = () =>
+      getTokens().sessionGeneration === generation && isEligible();
+
+    if (!hydrated || !access || !canCommit()) return;
+
     set({ status: "loading", error: null });
-    const res = await loadMyProfile().catch((error: unknown) => {
+
+    if (!canCommit()) return;
+
+    try {
+      const res = await loadMyProfile(canCommit);
+
+      if (!canCommit()) return;
+
+      // The current backend explicitly returns JSON null for no profile.
+      if (res === null) {
+        set({
+          status: "missing",
+          availability: "missing",
+          profile: null,
+        });
+        return;
+      }
+
+      if (
+        typeof res !== "object" ||
+        Array.isArray(res) ||
+        typeof res.goal !== "string" ||
+        typeof res.days_per_week !== "string" ||
+        typeof res.experience_level !== "string" ||
+        typeof res.session_length !== "string"
+      ) {
+        throw new Error("Invalid profile response");
+      }
+
+      set({
+        status: "ready",
+        availability: "present",
+        profile: res,
+      });
+    } catch (error: unknown) {
+      if (!canCommit()) return;
+
       set({
         status: "error",
         error:
@@ -32,18 +86,23 @@ export const userProfileRecord = create<ProfileRecordState>()((set) => ({
       });
 
       throw error;
-    });
-
-    const isMissing =
-      res == null || // null or undefined
-      (typeof res === "object" &&
-        !Array.isArray(res) &&
-        Object.keys(res as any).length === 0);
-
-    if (isMissing) {
-      set({ status: "missing", profile: null });
-      return;
     }
-    set({ status: "ready", profile: res });
+  },
+  completeOnboarding: async (answers) => {
+    const { access, hydrated, sessionGeneration: generation } = getTokens();
+
+    if (!hydrated || !access) return;
+
+    try {
+      await submitOnboarding(answers);
+
+      if (getTokens().sessionGeneration !== generation) return;
+
+      await get().loadProfileMe();
+    } catch (error: unknown) {
+      if (getTokens().sessionGeneration !== generation) return;
+
+      throw error;
+    }
   },
 }));

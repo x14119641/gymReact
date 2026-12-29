@@ -1,5 +1,153 @@
 # Dev Log
 
+## 2026-12-29
+
+### Batch 7 — Integrated authentication verification
+
+- Completed integrated authentication testing on the Android emulator.
+- Verified login, session restoration and automatic token refresh.
+- Temporarily reduced token lifetimes to test expired access and refresh tokens without modifying `.env`.
+- Verified session cleanup when an expired refresh token is rejected.
+- Tested offline access, retry behaviour and recovery after restoring backend connectivity.
+- Verified that existing workouts and recorded sets are preserved during successful authentication recovery.
+- Tested online and offline logout, account switching and account isolation.
+- Verified registration, onboarding and protected navigation.
+- Used React Native DevTools to reproduce an interrupted authentication initialization and verify session recovery.
+- Restored the original backend token lifetimes.
+- Improved the authentication loading and recovery screen.
+- Created a reusable `AuthInitializationScreen` component with theme support, a loading indicator and custom retry and sign-out buttons.
+- Simplified the root index route by separating presentation from authentication logic.
+
+#### Verification
+
+- Jest: 499 passing tests across 12 test suites.
+- TypeScript: no errors.
+- ESLint: no errors and two existing calendar warnings.
+- Previous backend verification: 47 passing tests, including 22 authentication tests.
+
+#### Remaining findings
+
+- The weekly training goal can remain in a loading state during offline startup.
+- Workout notes preservation during authentication recovery still requires explicit verification.
+- Legacy JWT rejection is covered by automated tests, although the origin of the old emulator credentials could not be confirmed manually.
+
+### M3.1 — Phase 1 completed
+
+Completed the seven authentication reliability batches.
+
+Reviewed the remaining architectural improvements and workout data integrity requirements before introducing local persistence.
+
+Reorganized the remaining M3.1 work into four phases:
+
+- Workout integrity and validation.
+- Targeted refactoring and architectural improvements.
+- Persistence architecture preparation.
+- Final milestone verification.
+
+**Next step:** Phase 2 — Workout integrity and validation.
+
+
+### Batch 6 — Backend token security
+
+- Reviewed the existing backend authentication implementation.
+- Improved test database safeguards and removed database connection logs from the test configuration.
+- Added authentication security regression tests before updating the production code.
+- Replaced timing-dependent tests with deterministic token expiration tests.
+- Centralized JWT generation and validation.
+- Introduced explicit access and refresh token purposes to prevent interchangeable usage.
+- Improved token expiration, subject and account identifier validation.
+- Added account existence verification during authentication and token refresh.
+- Updated the authentication dependency to return the validated User instance.
+- Updated the protected user and profile endpoints accordingly.
+- Improved refresh request validation and authentication error handling.
+- Preserved existing frontend API contracts and temporary backend failure recovery behaviour.
+- Fixed implementation errors identified during regression testing.
+- All 47 backend tests passed, including 22 authentication tests.
+- Completed the final code review with no blockers identified.
+- Identified future improvements related to SQLAlchemy logging and test JWT secret isolation.
+
+### Batch 5 — Authentication initialization and recovery
+
+- Resumed the work started on December 3, fixed the remaining issues and completed Batch 5.
+- Completed the final verification and committed the authentication changes and Expo dependency updates separately.
+- See [Update — 2026-12-29](#update--2026-12-29) for implementation details and verification results.
+
+
+## 2026-12-03
+
+- Continued working on the authentication reliability improvements (Batch 5).
+- Introduced shared token refresh coordination for API requests and authentication initialization.
+- Improved session ownership protection across asynchronous authentication operations.
+- Implemented a centralized authentication initialization lifecycle with cancellation, timeout and retry support.
+- Integrated authentication initialization into the root layout.
+- Implemented account identity validation, profile readiness, offline access and protected navigation.
+- Added authentication and initialization regression tests.
+- Identified several test failures that required further investigation before completing Batch 5.
+
+### Update — 2026-12-29
+
+- Resumed and completed the remaining parts of Batch 5.
+- Corrected account identity validation, initialization cancellation and timeout handling.
+- Resolved the remaining authentication regression test failures.
+- Added an offline toolbar with retry and sign-out actions.
+- Added user-facing credential storage failure notices.
+- Simplified authentication navigation and resolved the logout navigation issue.
+- Improved the login transition and removed redundant navigation logic.
+- Removed potentially sensitive authentication error logs.
+- Updated Expo SDK 58 dependencies.
+- Manually verified login, logout, offline access, reconnection, workout retention, account switching, dark mode, calendar navigation and protected deep links.
+- All 499 tests passed across 12 test suites.
+- TypeScript and lint checks passed, with two existing calendar warnings.
+- Expo Doctor passed all 20 checks.
+- Next step: Batch 6 - Backend Token Security.
+
+## 2026-12-01
+
+- Completed Batch 4 of the authentication reliability improvements.
+- Replaced automatic Zustand authentication persistence with explicit credential storage operations.
+- Added validation for stored credentials while maintaining compatibility with existing sessions.
+- Protected authentication state against stale storage reads and writes.
+- Serialized credential writes and logout operations to prevent storage race conditions.
+- Added explicit storage operation results and failure handling.
+- Decoupled authentication and token refresh from persistent storage operations.
+- Added 98 new tests covering credential restoration, storage failures, concurrent operations and account isolation.
+- All 415 tests passed across 12 test suites.
+- TypeScript and lint checks passed, with two existing calendar warnings.
+- Manually verified session restoration, logout, account switching and backend unavailability.
+- Next step: Batch 5 - Bootstrap and Recovery.
+  
+## 2026-11-30
+
+- Made local logout immediate and centralized session cleanup.
+- Added session ownership protection across authentication,
+  profile loading, onboarding, API requests and bootstrap.
+- Replaced the refresh queue with session-owned shared promises.
+- Prevented duplicate onboarding submissions.
+- Extracted authentication bootstrap from the root layout.
+- Added 51 authentication and API regression tests.
+- TypeScript and all 10 test suites pass (264 tests expected).
+- Resolved the root layout ESLint warning. Two existing
+  calendar warnings remain.
+- Manually verified login, logout, session restoration and onboarding.
+- Completed Batch 3 — Refresh reliability and temporary failure recovery.
+  - Preserved sessions during temporary network and backend failures.
+  - Added shared refresh response validation and a 15-second timeout.
+  - Improved concurrent refresh recovery and delayed 401 handling.
+  - Updated loadMe() and bootstrap to preserve sessions on recoverable errors.
+  - Limited automatic credential-based logout to refresh credential rejection.
+- Preserved session ownership and bootstrap cancellation guarantees.
+- Expanded authentication and API regression coverage from 51 to 104 tests.
+- Passed full frontend tests and static checks.
+- Manually verified backend outages, session restoration and explicit logout.
+- Confirmed that workouts remain in memory until M4.
+  
+Pending:
+- Manual verification with an expired refresh token.
+- Credential storage reliability (Batch 4).
+- Automatic startup recovery and authentication navigation (Batch 5).
+- Backend token security (Batch 6).
+- Integrated authentication verification (Batch 7).
+  
 ## 2026-11-29
 
 - Started M3.1 by reviewing and testing the current application.

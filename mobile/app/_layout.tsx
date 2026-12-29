@@ -1,18 +1,17 @@
-import { Stack, useRouter, useSegments } from "expo-router";
+import { Stack } from "expo-router";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeProvider";
 import { useAuth } from "@/src/store/auth";
 import { userProfileRecord } from "@/src/store/profile";
 import { setAuthRuntime } from "@/src/services/authRuntime";
-import { Text, View, Platform } from "react-native";
-import { useEffect, useMemo, useState } from "react";
-import axios from "axios";
-
-const DEFAULT_BASE_URL =
-  Platform.OS === "android" ? "http://10.0.2.2:8000" : "http://127.0.0.1:8000";
-
-export const unstable_settings = {
-  anchor: "index",
-};
+import { Text, View } from "react-native";
+import { useEffect } from "react";
+import {
+  initializeAuth,
+  retryAuthInitialization,
+} from "@/src/services/authBootstrap";
+import { getAuthDestination } from "@/src/services/authReadiness";
+import { SafeAreaView } from "react-native-safe-area-context";
+import OfflineToolbar from "@/src/components/OfflineToolbar";
 
 // runtime bridge for axios interceptor (ok to keep here)
 setAuthRuntime({
@@ -22,6 +21,7 @@ setAuthRuntime({
       access: s.accessToken,
       refresh: s.refreshToken,
       hydrated: s.hydrated,
+      sessionGeneration: s.sessionGeneration,
     };
   },
   logout: () => useAuth.getState().logout(),
@@ -31,136 +31,92 @@ setAuthRuntime({
   },
 });
 
-function LoadingScreen() {
-  return (
-    <ThemeProvider>
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-        <Text>Loading</Text>
-      </View>
-    </ThemeProvider>
-  );
-}
-
 function RootNavigator() {
   const t = useTheme();
+  const availability = userProfileRecord((s) => s.availability);
+  const destination = useAuth((s) => getAuthDestination(s, availability));
+  const offline = useAuth((s) => s.initialization.status === "offline");
+  const storage = useAuth((s) => s.credentialStorage);
+
+  let storageMessage: string | null = null;
+
+  if (
+    storage.status === "failed" ||
+    (storage.status === "pending" && storage.operation === "clear")
+  ) {
+    if (storage.operation === "clear") {
+      storageMessage =
+        storage.status === "failed"
+          ? "Signed out here. Could not confirm removal of saved sign-in details."
+          : "Signed out here. Removal of saved sign-in details is not yet confirmed.";
+    } else {
+      storageMessage =
+        "Could not save sign-in details. Older details may remain on this device.";
+    }
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: t.colors.background }}>
+      {(storageMessage || offline) && (
+        <SafeAreaView
+          edges={["top"]}
+          style={{ backgroundColor: t.colors.background }}
+        >
+          {storageMessage && (
+            <Text
+              accessibilityRole="alert"
+              style={{ color: t.colors.text, padding: 12 }}
+            >
+              {storageMessage}
+            </Text>
+          )}
+
+          {offline && (
+            <OfflineToolbar
+              onRetry={() => {
+                retryAuthInitialization();
+              }}
+              onSignOut={() => {
+                void useAuth.getState().logout();
+              }}
+            />
+          )}
+        </SafeAreaView>
+      )}
+
       <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="(auth)" />
-        <Stack.Screen name="(onboarding)" />
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen
-          name="(modals)/calendar"
-          options={{ presentation: "modal", headerShown: false }}
-        />
+        <Stack.Protected
+          guard={destination === "loading" || destination === "recovery"}
+        >
+          <Stack.Screen name="index" />
+        </Stack.Protected>
+
+        <Stack.Protected guard={destination === "auth"}>
+          <Stack.Screen name="(auth)" />
+        </Stack.Protected>
+
+        <Stack.Protected guard={destination === "onboarding"}>
+          <Stack.Screen name="(onboarding)" />
+        </Stack.Protected>
+
+        <Stack.Protected guard={destination === "tabs"}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen
+            name="(modals)/calendar"
+            options={{ presentation: "modal", headerShown: false }}
+          />
+        </Stack.Protected>
       </Stack>
     </View>
   );
 }
 
 export default function RootLayout() {
-  const router = useRouter();
-  const segments = useSegments();
-
-  const accessToken = useAuth((s) => s.accessToken);
-  const refreshToken = useAuth((s) => s.refreshToken);
-  const user = useAuth((s) => s.user);
-
-  // best: use a reactive "hydrated" boolean stored in zustand
-  const hydrated = useAuth((s) => s.hydrated);
-
-  const profileStatus = userProfileRecord((s) => s.status);
-
-  const [bootstrapped, setBootstrapped] = useState(false);
-
-  // 1) BOOTSTRAP: silent refresh (once) + loadMe + loadProfileMe
   useEffect(() => {
-    if (!hydrated) return;
-
-    let cancelled = false;
-
-    (async () => {
-      try {
-        setBootstrapped(false);
-
-        // A) If no access but have refresh -> silent refresh
-        if (!accessToken && refreshToken) {
-          try {
-            console.log("[root] silent refresh on boot");
-            const r = await axios.post(
-              `${DEFAULT_BASE_URL}/auth/refresh`,
-              { refresh_token: refreshToken },
-              { headers: { "Content-Type": "application/json" } },
-            );
-
-            const newAccess = r.data?.access_token;
-            const newRefresh = r.data?.refresh_token ?? refreshToken;
-
-            if (!newAccess)
-              throw new Error("No access_token in refresh response");
-            await useAuth.getState().setTokens(newAccess, newRefresh);
-          } catch {
-            console.log("[root] silent refresh failed -> logout");
-            await useAuth.getState().logout();
-            userProfileRecord.getState().clearProfile();
-            return;
-          }
-        }
-
-        // B) After silent refresh, if still no access -> logged out state
-        if (!useAuth.getState().accessToken) {
-          userProfileRecord.getState().clearProfile();
-          return;
-        }
-
-        // C) Load user
-        await useAuth.getState().loadMe();
-
-        // D) Load profile status if needed
-        const ps = userProfileRecord.getState().status;
-        if (ps === "idle" || ps === "error") {
-          await userProfileRecord.getState().loadProfileMe();
-        }
-      } catch {
-        await useAuth.getState().logout();
-        userProfileRecord.getState().clearProfile();
-      } finally {
-        if (!cancelled) setBootstrapped(true);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [hydrated]); // IMPORTANT: only hydrated
-
-  // 2) NAV GATING: choose correct group and replace only when needed
-  const currentGroup = segments[0]; // "(auth)" | "(tabs)" | "(onboarding)" | "(modelas)" | undefined
-
-  const targetGroup = useMemo(() => {
-    if (!bootstrapped) return null;
-    if (!accessToken) return "(auth)";
-    if (!user) return null; // wait until loadMe finished
-    if (profileStatus === "missing") return "(onboarding)";
-    return "(tabs)";
-  }, [accessToken, user, profileStatus, bootstrapped]);
-
-  useEffect(() => {
-    if (!hydrated || !bootstrapped) return;
-    if (!targetGroup) return;
-
-    // ✅ don't hijack navigation when a modal is open
-    if (currentGroup === "(modals)") return;
-
-    if (currentGroup !== targetGroup) {
-      if (targetGroup === "(auth)") router.replace("/(auth)/login");
-      if (targetGroup === "(onboarding)") router.replace("/(onboarding)");
-      if (targetGroup === "(tabs)") router.replace("/(tabs)");
+    if (useAuth.getState().initialization.status === "initializing") {
+      initializeAuth();
     }
-  }, [hydrated, bootstrapped, targetGroup, currentGroup, router]);
-
-  if (!hydrated || !bootstrapped) return <LoadingScreen />;
+  }, []);
 
   return (
     <ThemeProvider>

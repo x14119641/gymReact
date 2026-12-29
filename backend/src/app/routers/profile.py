@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from ..core.database import get_db
-from ..models.user import UserProfile
+from ..models.user import User, UserProfile
 from ..core.security import get_current_user
 from ..schemas.profile import ProfileIn, ProfileOut
 from datetime import datetime, timezone
@@ -14,17 +14,17 @@ router = APIRouter(prefix="/profile", tags=["profile"])
 @router.post("/onboarding", response_model=ProfileOut)
 async def onboarding_page(
     body: ProfileIn,
-    current_user: int = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     profile = await db.scalar(
-        select(UserProfile).where(UserProfile.user_id == current_user)
+        select(UserProfile).where(UserProfile.user_id == current_user.id)
     )
     now = datetime.now(timezone.utc)
 
     if profile is None:
         # Create Profile
-        profile = UserProfile(user_id=current_user)
+        profile = UserProfile(user_id=current_user.id)
         db.add(profile)
         # await db.commit()
         # await db.refresh(profile)
@@ -58,10 +58,10 @@ async def onboarding_page(
 
 @router.get("/me", response_model=ProfileOut | None)
 async def read_profile(
-    current_user: int = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+    current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
     profile = await db.scalar(
-        select(UserProfile).where(UserProfile.user_id == current_user)
+        select(UserProfile).where(UserProfile.user_id == current_user.id)
     )
 
     # If you prefer 404 instead, raise HTTPException here

@@ -13,62 +13,69 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1] # backend
+ROOT = Path(__file__).resolve().parents[1]  # backend
 load_dotenv(ROOT / ".env", override=True)
 
+TEST_DATABASE_NAME = "db_test"
 
-print("[conftest] cwd =", os.getcwd())
-print("[conftest] DATABASE_URL(raw) =", os.environ.get("DATABASE_URL"))
+base_url = make_url(os.environ["DATABASE_URL"])
+if (
+    base_url.drivername != "postgresql+asyncpg"
+    or base_url.host not in {"localhost", "127.0.0.1"}
+    or base_url.port != 5432
+    or base_url.database != "db_dev"
+    or base_url.query
+    or os.environ.get("POSTGRES_DB") != "db_dev"
+):
+    raise RuntimeError(
+        "Unexpected development database configuration. "
+        "Refusing to configure the test database."
+    )
 
-assert "DATABASE_URL" in os.environ, "DATABASE_URL missing (dotenv didn't load)."
-assert "***" not in os.environ["DATABASE_URL"], f"DATABASE_URL is masked: {os.environ['DATABASE_URL']}" 
+test_url = base_url.set(database=TEST_DATABASE_NAME)
+
+os.environ["DATABASE_URL"] = test_url.render_as_string(hide_password=False)
+
+# Use distinct, non-default lifetimes to verify configuration is respected.
+os.environ["ACCESS_TOKEN_EXPIRE_SECONDS"] = "600"
+os.environ["REFRESH_TOKEN_EXPIRE_SECONDS"] = "3600"
 
 
-# Force DATABASE_URL to db_test for the entire test process
-base = os.environ["DATABASE_URL"]
-u = make_url(base).set(database="db_test")
-os.environ["DATABASE_URL"] = u.render_as_string(hide_password=False)
-
-# Set refresh tokens seconds less time
-os.environ["ACCESS_TOKEN_EXPIRE_SECONDS"] = "1"
-os.environ["REFRESH_TOKEN_EXPIRE_SECONDS"] = "3"
-    
-
-def _sync_url_for_psycopg()-> str:
-    """psycopg wants postgresql:// (no driver)"""    
+def _sync_url_for_psycopg() -> str:
+    """psycopg wants postgresql:// (no driver)"""
     u = make_url(os.environ["DATABASE_URL"]).set(drivername="postgresql")
     return u.render_as_string(hide_password=False)
 
 
-def _alembic_url()-> str:
-    """alembic/SQALcquemy sync engine wants postgresql+psycopog://"""    
+def _alembic_url() -> str:
+    """alembic/SQALcquemy sync engine wants postgresql+psycopog://"""
     u = make_url(os.environ["DATABASE_URL"]).set(drivername="postgresql+psycopg")
     return u.render_as_string(hide_password=False)
 
 
-
 @pytest.fixture(scope="session", autouse=True)
 def _migrate_db_at_once():
-    """Reset Schema and apply migrations to db test once per test sesion
-    """
+    """Reset and migrate the disposable test database once per session."""
+    if make_url(os.environ["DATABASE_URL"]) != test_url:
+        raise RuntimeError("The test database URL changed unexpectedly.")
 
-    sync_test_url = _sync_url_for_psycopg()
-    print("[conftest] psycopg url =", sync_test_url)
+    with psycopg.connect(_sync_url_for_psycopg()) as conn:
+        database_name = conn.execute("SELECT current_database()").fetchone()[0]
 
+        if database_name != TEST_DATABASE_NAME:
+            raise RuntimeError("Refusing to reset a database other than db_test.")
 
-    # Wipe schema
-    with psycopg.connect(sync_test_url) as conn:
-        conn.execute("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;")
-        conn.commit()
-    
-    
-    # Run 'alembic upgrade head' against db_test
+        conn.execute("DROP SCHEMA IF EXISTS public CASCADE;")
+        conn.execute("CREATE SCHEMA public;")
+
     alembic_cfg = Config("alembic.ini")
-    alembic_cfg.set_main_option("sqlalchemy.url", _alembic_url())
+    alembic_cfg.set_main_option(
+        "sqlalchemy.url",
+        _alembic_url().replace("%", "%%"),
+    )
 
     command.upgrade(alembic_cfg, "head")
-    
-    
+
 
 @pytest_asyncio.fixture
 def app():
@@ -78,19 +85,19 @@ def app():
     """
     from src.app.main import app as fastapi_app
     from src.app.core.database import get_db
-    
+
     # Create a test engine/sessionmakker from the (already overriden) DATABASE_URK
-    test_engine = create_async_engine(os.environ["DATABASE_URL"], echo=False, future=True)
-    TestSessionLocal = sessionmaker(
-        bind = test_engine,
-        class_= AsyncSession,
-        expire_on_commit= False
+    test_engine = create_async_engine(
+        os.environ["DATABASE_URL"], echo=False, future=True
     )
-    
+    TestSessionLocal = sessionmaker(
+        bind=test_engine, class_=AsyncSession, expire_on_commit=False
+    )
+
     async def override_get_db():
         async with TestSessionLocal() as session:
             yield session
-    
+
     fastapi_app.dependency_overrides[get_db] = override_get_db
     return fastapi_app
 
@@ -100,21 +107,22 @@ async def client(app):
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
-        
+
+
 @pytest_asyncio.fixture
 async def user_payload():
     random_user = uuid.uuid4().hex[:8]
     return {
         "email": f"test_{random_user}@test.com",
         "username": f"test_user_{random_user}",
-        "password": "supersecret"
-    } 
-    
-    
+        "password": "supersecret",
+    }
+
+
 @pytest_asyncio.fixture
 async def register_user(client, user_payload):
     r = await client.post("/auth/register", json=user_payload)
-    assert r.status_code ==200, r.text
+    assert r.status_code == 200, r.text
     return r.json()
 
 
@@ -122,11 +130,18 @@ async def register_user(client, user_payload):
 async def auth_tokens(client, user_payload, register_user):
     r = await client.post(
         "/auth/login",
-        json={"identifier": user_payload["email"], "password": user_payload["password"]},
+        json={
+            "identifier": user_payload["email"],
+            "password": user_payload["password"],
+        },
     )
     assert r.status_code == 200, r.text
     data = r.json()
-    return {"access_token": data["access_token"], "refresh_token":data["refresh_token"]}
+    return {
+        "access_token": data["access_token"],
+        "refresh_token": data["refresh_token"],
+    }
+
 
 @pytest_asyncio.fixture
 async def auth_headers(auth_tokens):
